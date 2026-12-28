@@ -1,5 +1,6 @@
 """GameVault FastAPI application."""
 
+import asyncio
 import logging
 import secrets
 from contextlib import asynccontextmanager
@@ -33,6 +34,7 @@ from backend.services.import_job_service import start_import_worker, stop_import
 from backend.services.performance_diagnostics import MediaTimingMiddleware
 from backend.services.cover_accent import start_accent_backfill, stop_accent_backfill
 from backend.services.steam_capture_times import resume_repair_job, stop_repair_job
+from backend.services.trash_service import keep_emptying
 from backend.version import APP_VERSION
 
 # ── Per-context Content-Security-Policy strings ──────────────────────────────
@@ -151,6 +153,7 @@ from backend.routers import (
     specialk_import,
     steam_import,
     timeline,
+    trash,
     upload,
 )
 from backend.routers import settings as settings_router
@@ -169,6 +172,7 @@ async def lifespan(app: FastAPI):
     await resume_embedded_times_job(then=resume_scan_job)
     await resume_repair_job()
     await start_accent_backfill()
+    trash_emptier = asyncio.create_task(keep_emptying())
 
     if settings.disable_auth:
         logger.warning(
@@ -186,6 +190,8 @@ async def lifespan(app: FastAPI):
         await stop_scan_job()
         await stop_repair_job()
         await stop_accent_backfill()
+        trash_emptier.cancel()
+        await asyncio.gather(trash_emptier, return_exceptions=True)
         await close_db()
 
 
@@ -229,6 +235,7 @@ app.include_router(share.router)
 app.include_router(metadata.router)
 app.include_router(settings_router.router)
 app.include_router(duplicates.router)
+app.include_router(trash.router)
 
 
 # Health check (public, no auth)

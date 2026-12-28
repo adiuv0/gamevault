@@ -13,6 +13,7 @@ import { neighbourOf, useCaptureOrder } from '@/hooks/useCaptureOrder';
 import { useCaptureParam } from '@/hooks/useCaptureParam';
 import { listGames } from '@/api/games';
 import { formatSessionLength, isHexColor } from '@/lib/formatters';
+import { useAfterRestore } from '@/stores/noticeStore';
 import type {
   TimelineDay, TimelineInsights as Insights, TimelineScreenshot, TimelineSession,
 } from '@/api/timeline';
@@ -172,6 +173,8 @@ export function TimelinePage() {
     }
     setInsightsVersion((value) => value + 1);
   }, [gameId, jumpDate, page]);
+
+  useAfterRestore(refreshDays);
 
   useEffect(() => {
     if (captureId !== null || !changedInViewer.current) return;

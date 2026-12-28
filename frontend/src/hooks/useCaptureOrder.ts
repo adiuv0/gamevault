@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useAfterRestore } from '@/stores/noticeStore';
 import type { CaptureOrder } from '@/lib/types';
 
 interface Loaded extends CaptureOrder {
@@ -39,6 +40,9 @@ export function useCaptureOrder(
     if (!isOpen) return;
     return () => setOrder(null);
   }, [isOpen]);
+
+  // An undo puts captures back in between: ask for the order again.
+  useAfterRestore(() => setOrder(null));
 
   /** After a delete: drop the capture, or put the file that now stands for it in its place. */
   const replace = useCallback((id: number, replacement: number | null) => {

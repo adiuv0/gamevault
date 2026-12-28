@@ -414,7 +414,7 @@ async def _import_game(
     skipped = 0
     failed = 0
 
-    game = await get_or_create_game(name=scanned.suggested_name)
+    game = await get_or_create_game(name=scanned.suggested_name, from_trash=True)
     game_id = game["id"]
     game_folder = game["folder_name"]
 

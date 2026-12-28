@@ -230,6 +230,7 @@ async def test_undecodable_jxr_falls_back_to_the_preview(library):
 @pytest.mark.asyncio
 async def test_deleting_a_capture_removes_its_full_render(library):
     from backend.routers.screenshots import delete_screenshot, get_full
+    from backend.routers.trash import empty_trash
 
     db, settings = library
     screenshot = await _create_jxr(db, settings)
@@ -238,6 +239,9 @@ async def test_deleting_a_capture_removes_its_full_render(library):
 
     await delete_screenshot(screenshot["id"])
 
+    # It waits in the trash with the original, ready for an undo.
+    assert render.exists()
+    await empty_trash()
     assert not render.exists()
 
 

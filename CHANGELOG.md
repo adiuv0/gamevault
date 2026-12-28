@@ -7,6 +7,34 @@ and the project loosely follows [Semantic Versioning](https://semver.org/spec/v2
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-28
+
+### Added
+
+- **A trash.** Deleted games and screenshots stay there for 30 days with their
+  notes, favourites, share links and capture dates. Every delete shows an
+  **Undo** button, and the new Trash page restores a whole delete or only the
+  captures you pick.
+- **A deleted game can always be added again.** Create it, import it from Steam
+  or Special K, or upload one of its files: if it is still in the trash, it comes
+  back as it was, with all its captures. After that, whatever you import or
+  upload counts as new.
+
+### Changed
+
+- **A deleted game's image files are removed after 30 days**, like those of a
+  deleted screenshot. Before, they stayed in the library folder for good. Files
+  of games you deleted with an older version are not touched.
+- **A deleted screenshot's files go after 30 days** instead of at once. Empty the
+  trash to free the space sooner.
+
+### Fixed
+
+- **A Steam import no longer downloads deleted screenshots again** before
+  noticing that you deleted them.
+- **Clean Up Empty** no longer removes a game whose first upload is still
+  running.
+
 ## [1.6.0] - 2026-12-28
 
 ### Added

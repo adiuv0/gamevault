@@ -8,9 +8,9 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from backend.auth import require_auth
-from backend.models.game import GameCreate, GameListResponse, GameResponse, GameUpdate
+from backend.models.game import GameCreate, GameCreateResponse, GameListResponse, GameResponse, GameUpdate
 from backend.models.screenshot import ScreenshotListResponse
-from backend.services import game_service
+from backend.services import game_service, trash_service
 from backend.services.filesystem import safe_library_path
 from backend.services.screenshot_service import list_screenshots, list_screenshots_cursor
 
@@ -26,13 +26,19 @@ async def list_games(sort: str = "name"):
     return {"games": games, "total": len(games)}
 
 
-@router.post("", response_model=GameResponse, status_code=201)
+@router.post("", response_model=GameCreateResponse, status_code=201)
 async def create_game(data: GameCreate):
-    """Create a new game."""
+    """Create a new game, or bring it back with its screenshots if it was deleted."""
     # Check for duplicate name
     existing = await game_service.get_game_by_name(data.name)
     if existing:
         raise HTTPException(status_code=409, detail="Game with this name already exists")
+
+    restored = await trash_service.bring_back(data.name, data.steam_app_id)
+    if restored:
+        game = await game_service.get_game(restored["game_id"])
+        if game:
+            return {**game, "restored_captures": restored["restored_captures"]}
 
     game = await game_service.create_game(
         name=data.name,
@@ -45,17 +51,20 @@ async def create_game(data: GameCreate):
 
 @router.post("/cleanup-empty")
 async def cleanup_empty_games():
-    """Delete all games that have 0 screenshots.
+    """Delete all games that have 0 screenshots, without keeping them in the trash.
 
     Useful for cleaning up placeholder games created by a failed sync.
     Returns the count and names of deleted games.
     """
-    games = await game_service.list_games()
     deleted = []
-    for game in games:
-        if game.get("screenshot_count", 0) == 0:
-            await game_service.delete_game(game["id"])
-            deleted.append(game.get("name", f"Game {game['id']}"))
+    for game in await game_service.list_empty_games():
+        result = await game_service.delete_game(game["id"])
+        if result is None:
+            continue
+        deleted.append(game["name"])
+        # An upload can finish in between: a game with files stays in the trash.
+        if not result["deleted_files"]:
+            await trash_service.delete_for_good(result["trash_ids"])
 
     return {"deleted_count": len(deleted), "deleted_games": deleted}
 
@@ -197,11 +206,11 @@ async def update_game(game_id: int, data: GameUpdate):
 
 @router.delete("/{game_id}")
 async def delete_game(game_id: int):
-    """Delete a game and all its screenshots from the database."""
-    deleted = await game_service.delete_game(game_id)
-    if not deleted:
+    """Move a game and all its screenshots to the trash."""
+    result = await game_service.delete_game(game_id)
+    if result is None:
         raise HTTPException(status_code=404, detail="Game not found")
-    return {"message": "Game deleted"}
+    return {"message": "Game moved to the trash", **result}
 
 
 @router.get("/{game_id}/cover")

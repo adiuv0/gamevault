@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
   Gamepad2,
@@ -9,10 +9,12 @@ import {
   Settings,
   Sparkles,
   ScanSearch,
+  Trash2,
   X,
   type LucideIcon,
 } from 'lucide-react';
 import { getCoverUrl, listGames } from '@/api/games';
+import { useNoticeStore } from '@/stores/noticeStore';
 import type { Game } from '@/lib/types';
 
 interface NavItem {
@@ -34,6 +36,7 @@ const toolItems: NavItem[] = [
   { path: '/import/steam', label: 'Steam Import', icon: Download },
   { path: '/import/specialk', label: 'Special K Import', icon: Sparkles },
   { path: '/duplicates', label: 'Duplicates', icon: ScanSearch },
+  { path: '/trash', label: 'Trash', icon: Trash2 },
   { path: '/settings', label: 'Settings', icon: Settings },
 ];
 
@@ -46,8 +49,7 @@ function useRecentGames(): Game[] {
   const [games, setGames] = useState<Game[]>([]);
   const lastFetch = useRef(0);
 
-  useEffect(() => {
-    if (Date.now() - lastFetch.current < RECENT_REFRESH_MS) return;
+  const load = useCallback(() => {
     lastFetch.current = Date.now();
     // Not cancelled on navigation: the answer is the same whichever page asked.
     listGames('date')
@@ -58,7 +60,16 @@ function useRecentGames(): Game[] {
         // The list is a shortcut; the Library page reports a server that is down.
         lastFetch.current = 0;
       });
-  }, [pathname]);
+  }, []);
+
+  useEffect(() => {
+    if (Date.now() - lastFetch.current >= RECENT_REFRESH_MS) load();
+  }, [load, pathname]);
+  // Every message is about something deleted or brought back: the list may have changed.
+  const noticeId = useNoticeStore((state) => state.notice?.id);
+  useEffect(() => {
+    if (noticeId !== undefined) load();
+  }, [load, noticeId]);
 
   return games;
 }

@@ -16,6 +16,7 @@ const SpecialKImportPage = lazy(() => import('@/pages/SpecialKImportPage').then(
 const SearchPage = lazy(() => import('@/pages/SearchPage').then((m) => ({ default: m.SearchPage })));
 const SettingsPage = lazy(() => import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 const DuplicateReviewPage = lazy(() => import('@/pages/DuplicateReviewPage').then((m) => ({ default: m.DuplicateReviewPage })));
+const TrashPage = lazy(() => import('@/pages/TrashPage').then((m) => ({ default: m.TrashPage })));
 const GalleryHomePage = lazy(() => import('@/pages/gallery/GalleryHomePage').then((m) => ({ default: m.GalleryHomePage })));
 const GalleryGamePage = lazy(() => import('@/pages/gallery/GalleryGamePage').then((m) => ({ default: m.GalleryGamePage })));
 
@@ -46,6 +47,7 @@ function App() {
           <Route path="/import/specialk" element={<SpecialKImportPage />} />
           <Route path="/search" element={<SearchPage />} />
           <Route path="/duplicates" element={<DuplicateReviewPage />} />
+          <Route path="/trash" element={<TrashPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>

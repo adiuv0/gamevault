@@ -33,6 +33,7 @@ MIGRATIONS = [
     "backend.migrations.m021_library_revision",
     "backend.migrations.m022_embedded_capture_times",
     "backend.migrations.m023_deleted_screenshots",
+    "backend.migrations.m024_trash",
 ]
 
 

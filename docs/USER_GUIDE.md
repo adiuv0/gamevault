@@ -10,17 +10,18 @@ perspective. For deployment and configuration, see
 1. [First Run & Authentication](#first-run--authentication)
 2. [The Library](#the-library)
 3. [Game Pages](#game-pages)
-4. [Uploading Screenshots](#uploading-screenshots)
-5. [Duplicate Review](#duplicate-review)
-6. [Steam Import](#steam-import)
-7. [Special K Import (HDR & SDR)](#special-k-import-hdr--sdr)
-8. [Timeline](#timeline)
-9. [Search](#search)
-10. [Annotations](#annotations)
-11. [Sharing](#sharing)
-12. [Public Gallery](#public-gallery)
-13. [Settings](#settings)
-14. [GameVault Sync (Desktop App)](#gamevault-sync-desktop-app)
+4. [Trash](#trash)
+5. [Uploading Screenshots](#uploading-screenshots)
+6. [Duplicate Review](#duplicate-review)
+7. [Steam Import](#steam-import)
+8. [Special K Import (HDR & SDR)](#special-k-import-hdr--sdr)
+9. [Timeline](#timeline)
+10. [Search](#search)
+11. [Annotations](#annotations)
+12. [Sharing](#sharing)
+13. [Public Gallery](#public-gallery)
+14. [Settings](#settings)
+15. [GameVault Sync (Desktop App)](#gamevault-sync-desktop-app)
 
 ---
 
@@ -91,8 +92,8 @@ Click any game tile to open its page. You'll see:
   `/gallery`, which needs no password. New games start **Public**
 - **Merge** — fold this game into another one, for example a Special K
   import that landed beside the Steam copy of the same game
-- **Delete** — removes the game with its screenshots, notes and share links
-  from GameVault. The image files stay in the library folder on disk
+- **Delete** — moves the game with its screenshots, notes and share links to
+  the [Trash](#trash)
 
 There is no rename in the web UI yet; `PUT /api/games/{id}` changes a game's
 name and other details.
@@ -106,8 +107,30 @@ can:
 - Generate or copy a share link
 - Download the original file (handy for HDR JXR/PNG)
 
-Single screenshots can't be deleted from the web UI yet;
-`DELETE /api/screenshots/{id}` does it.
+To delete a screenshot, use the trash button in the viewer (or the `Delete`
+key). For several at once, choose **Select** above the grid. Both go to the
+Trash.
+
+---
+
+## Trash
+
+Whatever you delete stays in the Trash for 30 days, with its notes, favourites
+and share links. The message after a delete has an **Undo** button, and the
+Trash page in the sidebar can bring back a whole delete or only the captures you
+**Choose**. The files stay in the library folder meanwhile, so they still take
+up space: **Empty trash** removes them at once.
+
+**Changed your mind about a game?** Just add it again: with **Add Game**, a Steam
+or Special K import, or by uploading one of its files. If it is still in the
+Trash, it comes back with all its captures. Once the 30 days are over its files
+are gone from GameVault, but nothing stops you from importing or uploading them
+again.
+
+GameVault Sync doesn't bring back what you delete. If you take a new screenshot in
+a deleted game, that one starts the game afresh, and the older captures wait in
+the Trash. **Check every file again** in Sync offers the server all your files
+again, so a deleted game comes back with it.
 
 ---
 

@@ -3,6 +3,7 @@ import { LoadingSpinner } from '@/components/shared/LoadingSpinner';
 import { RouteErrorBoundary } from '@/components/shared/RouteErrorBoundary';
 import { Outlet, useLocation } from 'react-router-dom';
 import { useScrollRestoration } from '@/hooks/useScrollRestoration';
+import { NoticeBar } from './NoticeBar';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 
@@ -25,6 +26,7 @@ export function AppShell() {
           </RouteErrorBoundary>
         </main>
       </div>
+      <NoticeBar />
     </div>
   );
 }

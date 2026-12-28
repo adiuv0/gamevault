@@ -44,6 +44,11 @@ class GameResponse(BaseModel):
     updated_at: str
 
 
+class GameCreateResponse(GameResponse):
+    # The game had been deleted and came back from the trash with this many captures.
+    restored_captures: int = 0
+
+
 class GameListResponse(BaseModel):
     games: list[GameResponse]
     total: int
