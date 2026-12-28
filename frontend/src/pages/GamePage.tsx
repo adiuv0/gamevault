@@ -25,7 +25,9 @@ import { neighbourOf, useCaptureOrder } from '@/hooks/useCaptureOrder';
 import { useCaptureParam } from '@/hooks/useCaptureParam';
 import { RESTORE_SCROLL } from '@/hooks/useScrollRestoration';
 import { formatCount, formatDate, formatMonthYear, isHexColor } from '@/lib/formatters';
-import type { Game, ScreenshotListItem } from '@/lib/types';
+import { countOf, TRASH_DAYS } from '@/lib/trash';
+import { useAfterRestore, useNoticeStore } from '@/stores/noticeStore';
+import type { Game, ScreenshotListItem, ScreenshotPage } from '@/lib/types';
 
 export function GamePage() {
   const { id } = useParams<{ id: string }>();
@@ -58,6 +60,7 @@ export function GamePage() {
   const [metaResult, setMetaResult] = useState<string | null>(null);
   const [metaFailed, setMetaFailed] = useState(false);
   const [showMergeModal, setShowMergeModal] = useState(false);
+  const showNotice = useNoticeStore((state) => state.show);
   const metaResultTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   // Multi-select in the grid.
   const [selecting, setSelecting] = useState(false);
@@ -217,6 +220,30 @@ export function GamePage() {
     getGame(gameId).then(setGame).catch(() => undefined);
   }, [gameId]);
 
+  // After an undo: read as many captures again as the grid shows, so it keeps its place.
+  const reloadGrid = useCallback(async () => {
+    const requestVersion = ++requestVersionRef.current;
+    loadingMoreRef.current = false;
+    setLoadingMore(false);
+    refreshGame();
+    try {
+      const wanted = listRef.current.length + 1;
+      const loaded: ScreenshotListItem[] = [];
+      let cursor: string | null = null;
+      do {
+        const page: ScreenshotPage = await listScreenshotsCursor(gameId, cursor, 100, screenshotSort);
+        if (requestVersion !== requestVersionRef.current) return;
+        loaded.push(...page.screenshots);
+        cursor = page.next_cursor;
+      } while (cursor && loaded.length < wanted);
+      setScreenshots(loaded);
+      setNextCursor(cursor);
+    } catch {
+      // The grid stays as it was; the next visit reads it again.
+    }
+  }, [gameId, refreshGame, screenshotSort]);
+  useAfterRestore(() => void reloadGrid());
+
   const removeCaptures = useCallback((ids: ReadonlySet<number>) => {
     setScreenshots((current) => current.filter((item) => !ids.has(item.id)));
     setHero((current) => (current && ids.has(current.id) ? null : current));
@@ -263,7 +290,11 @@ export function GamePage() {
     setBulkDeleting(true);
     setBulkDeleteError(null);
     try {
-      await deleteScreenshots([...selectedIds]);
+      const result = await deleteScreenshots([...selectedIds]);
+      showNotice({
+        text: `${countOf(result.deleted_captures, 'capture')} moved to the trash.`,
+        trashIds: result.trash_ids,
+      });
       removeCaptures(selectedIds);
       setConfirmBulkDelete(false);
       stopSelecting();
@@ -278,7 +309,8 @@ export function GamePage() {
   const handleDelete = async () => {
     try {
       setDeleting(true);
-      await deleteGame(gameId);
+      const result = await deleteGame(gameId);
+      showNotice({ text: `${result.game_name} is in the trash.`, trashIds: result.trash_ids, wholeGame: true });
       navigate('/', { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete game');
@@ -638,7 +670,7 @@ export function GamePage() {
         >
           <p>
             Every file of each capture goes, grouped copies included (Steam JPG, Special K JXR and PNG).
-            They're removed from GameVault and from the library folder. This can't be undone.
+            They stay in the trash for {TRASH_DAYS} days, and you can bring them back until then.
           </p>
         </ConfirmDialog>
       )}
@@ -665,7 +697,9 @@ export function GamePage() {
           <div className="relative bg-bg-secondary border border-border rounded-lg p-6 w-full max-w-sm shadow-xl">
             <h2 className="text-lg font-semibold text-text-primary mb-2">Delete Game</h2>
             <p className="text-sm text-text-secondary mb-4">
-Delete <strong>{game.name}</strong> and all its screenshots, notes and share links from GameVault? This cannot be undone. The image files themselves stay in the library folder on disk.
+              Move <strong>{game.name}</strong> with all its screenshots, notes and share links to the trash?
+              You can bring it back for {TRASH_DAYS} days. After that, its image files are removed from the
+              library folder too. You can always add the game again.
             </p>
             <div className="flex justify-end gap-3">
               <button

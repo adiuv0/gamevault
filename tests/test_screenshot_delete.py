@@ -67,6 +67,7 @@ async def _count(db, sql: str, params: tuple = ()) -> int:
 @pytest.mark.asyncio
 async def test_deleting_a_capture_removes_every_file_and_keeps_sync_from_reuploading(library):
     from backend.routers.screenshots import HashCheckRequest, check_hashes, delete_screenshot
+    from backend.routers.trash import empty_trash
     from backend.services import game_service
 
     db, settings = library
@@ -82,6 +83,9 @@ async def test_deleting_a_capture_removes_every_file_and_keeps_sync_from_reuploa
     result = await delete_screenshot(png["id"])
 
     assert result["deleted_captures"] == 1 and result["deleted_files"] == 2
+    # The files wait in the trash and go when it is emptied.
+    assert all(path.exists() for path in files)
+    assert (await empty_trash())["removed_from_disk"] == len(files)
     assert not any(path.exists() for path in files)
     assert all(path.exists() for path in _paths(settings, keep))
     assert await _count(db, "SELECT COUNT(*) FROM screenshots WHERE game_id = ?", (game["id"],)) == 1
@@ -101,6 +105,7 @@ async def test_deleting_a_capture_removes_every_file_and_keeps_sync_from_reuploa
 @pytest.mark.asyncio
 async def test_deleting_one_variant_keeps_the_capture_its_note_share_and_favourite(library):
     from backend.routers.screenshots import delete_screenshot
+    from backend.routers.trash import empty_trash
     from backend.services import game_service
     from backend.services import screenshot_service as shots
 
@@ -124,9 +129,10 @@ async def test_deleting_one_variant_keeps_the_capture_its_note_share_and_favouri
         "message": "Screenshot deleted",
         "deleted_files": 1,
         "deleted_captures": 0,
-        "removed_from_disk": 4,
         "remaining_id": jxr_like["id"],
+        "trash_ids": result["trash_ids"],
     }
+    assert (await empty_trash())["removed_from_disk"] == 4
     assert not any(path.exists() for path in _paths(settings, jpg))
     assert all(path.exists() for path in _paths(settings, jxr_like))
     capture = await shots.get_capture_details(jxr_like["id"])
@@ -147,6 +153,7 @@ async def test_deleting_one_variant_keeps_the_capture_its_note_share_and_favouri
 @pytest.mark.asyncio
 async def test_bulk_delete_skips_unknown_ids_and_files_another_row_still_uses(library):
     from backend.routers.screenshots import BulkDeleteRequest, delete_screenshots
+    from backend.routers.trash import empty_trash
     from backend.services import game_service
     from backend.services import screenshot_service as shots
 
@@ -163,7 +170,9 @@ async def test_bulk_delete_skips_unknown_ids_and_files_another_row_still_uses(li
 
     result = await delete_screenshots(BulkDeleteRequest(ids=[first["id"], second["id"], third["id"], 999_999]))
 
-    assert result == {"deleted_files": 3, "deleted_captures": 3, "removed_from_disk": 9}
+    assert (result["deleted_files"], result["deleted_captures"]) == (3, 3)
+    assert len(result["trash_ids"]) == 1
+    assert (await empty_trash())["removed_from_disk"] == 9
     assert all(path.exists() for path in _paths(settings, third)[:2])
     assert not _paths(settings, first)[0].exists()
     assert await _count(db, "SELECT COUNT(*) FROM screenshots") == 1

@@ -3,7 +3,7 @@
 import logging
 import sqlite3
 
-from backend.database import get_db
+from backend.database import get_db, transaction
 from backend.services.filesystem import (
     ensure_game_directories,
     get_game_dir,
@@ -40,6 +40,16 @@ async def list_games(sort: str = "name") -> list[dict]:
     columns = [desc[0] for desc in cursor.description]
     rows = await cursor.fetchall()
     return [dict(zip(columns, row)) for row in rows]
+
+
+async def list_empty_games() -> list[dict]:
+    """Games without any screenshot. The stored count lags behind while an upload runs."""
+    db = await get_db()
+    cursor = await db.execute(
+        """SELECT id, name FROM games g
+           WHERE NOT EXISTS (SELECT 1 FROM screenshots WHERE game_id = g.id) ORDER BY name"""
+    )
+    return [{"id": row[0], "name": row[1]} for row in await cursor.fetchall()]
 
 
 async def get_game(game_id: int) -> dict | None:
@@ -182,26 +192,29 @@ async def update_game(game_id: int, **fields) -> dict | None:
     return await get_game(game_id)
 
 
-async def delete_game(game_id: int) -> bool:
-    """Delete a game and all its screenshots from DB.
+async def delete_game(game_id: int) -> dict | None:
+    """Move a game with all its screenshots to the trash. ``None`` if it doesn't exist.
 
-    Note: Does NOT delete files from disk (that's a manual operation for safety).
+    The files stay on disk until the trash is emptied. Adding the game again before
+    that brings it back.
     """
-    db = await get_db()
+    from backend.services import trash_service
 
-    game = await get_game(game_id)
-    if game is None:
-        return False
-
-    # Screenshots go with the game (foreign key), but their search entries live
-    # in a table without one and would otherwise be left behind.
-    await db.execute(
-        "DELETE FROM screenshots_fts_content WHERE rowid IN (SELECT id FROM screenshots WHERE game_id = ?)",
-        (game_id,),
-    )
-    await db.execute("DELETE FROM games WHERE id = ?", (game_id,))
-    await db.commit()
-    return True
+    async with transaction() as db:
+        game = await get_game(game_id)
+        if game is None:
+            return None
+        cursor = await db.execute("SELECT * FROM screenshots WHERE game_id = ? ORDER BY id", (game_id,))
+        columns = [desc[0] for desc in cursor.description]
+        rows = [dict(zip(columns, row)) for row in await cursor.fetchall()]
+        trash_id = await trash_service.put(db, "game", game, rows)
+        await db.execute("DELETE FROM games WHERE id = ?", (game_id,))
+    return {
+        "game_name": game["name"],
+        "deleted_captures": len({row["capture_group_id"] or row["id"] for row in rows}),
+        "deleted_files": len(rows),
+        "trash_ids": [trash_id],
+    }
 
 
 async def update_screenshot_stats(game_id: int, *, commit: bool = True) -> None:
@@ -237,12 +250,20 @@ async def update_screenshot_stats(game_id: int, *, commit: bool = True) -> None:
 async def get_or_create_game(
     name: str,
     steam_app_id: int | None = None,
+    *,
+    from_trash: bool = False,
     **extra_fields,
 ) -> dict:
     """Get an existing game or create a new one.
 
-    Matches on steam_app_id first (if provided), then name.
+    Matches on steam_app_id first (if provided), then name. ``from_trash`` is for a
+    person adding the game: if it was deleted, it comes back with its screenshots.
     """
+    if from_trash:
+        from backend.services import trash_service
+
+        await trash_service.bring_back(name, steam_app_id)
+
     if steam_app_id:
         game = await get_game_by_steam_app_id(steam_app_id)
         if game:
@@ -282,7 +303,6 @@ async def resolve_game_id(game_id: int) -> int:
 
 async def merge_games(source_id: int, target_id: int) -> dict:
     """Atomically combine records, leaving irreplaceable originals at their paths."""
-    from backend.database import transaction
     from backend.services.screenshot_service import _sync_fts
 
     if source_id == target_id:

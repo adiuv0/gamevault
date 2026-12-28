@@ -8,6 +8,7 @@ import { GameList } from '@/components/games/GameList';
 import { RecentShelf } from '@/components/games/RecentShelf';
 import { useViewStore } from '@/stores/viewStore';
 import { listGames, createGame, cleanupEmptyGames } from '@/api/games';
+import { announceReadded, useAfterRestore } from '@/stores/noticeStore';
 import { fetchAllMetadata } from '@/api/metadata';
 import type { Game, SortOption } from '@/lib/types';
 
@@ -58,6 +59,7 @@ export function LibraryPage() {
   useEffect(() => {
     void fetchGames();
   }, [fetchGames]);
+  useAfterRestore(fetchGames);
 
   const handleCreateGame = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -66,7 +68,8 @@ export function LibraryPage() {
     try {
       setCreating(true);
       setCreateError(null);
-      await createGame({ name: newGameName.trim() });
+      const game = await createGame({ name: newGameName.trim() });
+      if (game.restored_captures) announceReadded(game);
       setNewGameName('');
       setShowCreateModal(false);
       await fetchGames();

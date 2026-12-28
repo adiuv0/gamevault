@@ -5,12 +5,13 @@ const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQ
 
 /** A game of 6 captures; capture 1 is a JPG grouped with a JXR (id 99). */
 async function library(page: Page) {
-  let items = Array.from({ length: 6 }, (_, i) => ({
+  const all = Array.from({ length: 6 }, (_, i) => ({
     id: i + 1, game_id: 1, filename: `frame-${i + 1}.jpg`, media_version: 'v1',
     uploaded_at: stamp, taken_at: stamp, variant_count: i === 0 ? 2 : 1,
     has_annotation: false, is_favorite: false, format: 'jpg', width: 1920, height: 1080,
   }));
-  const jxr = { ...items[0], id: 99, filename: 'frame-1.jxr', format: 'jxr' };
+  let items = [...all];
+  const jxr = { ...all[0], id: 99, filename: 'frame-1.jxr', format: 'jxr' };
   let jxrOnly = false;
   const deletes: string[] = [];
 
@@ -32,7 +33,16 @@ async function library(page: Page) {
       const ids: number[] = request.postDataJSON().ids;
       deletes.push(`bulk:${[...ids].sort().join(',')}`);
       items = items.filter((item) => !ids.includes(item.id));
-      body = { deleted_files: ids.length, deleted_captures: ids.length, removed_from_disk: ids.length };
+      body = { deleted_files: ids.length, deleted_captures: ids.length, trash_ids: [7] };
+    } else if (/\/trash\/\d+\/restore$/.test(path)) {
+      deletes.push(`undo:${path.split('/')[3]}`);
+      const back = all.length - items.length;
+      items = [...all];
+      jxrOnly = false;
+      body = {
+        game_id: 1, game_name: 'Delete Test', restored_files: back || 1, restored_captures: back || 1,
+        already_there: 0, missing_files: 0,
+      };
     } else if (/\/screenshots\/\d+$/.test(path) && request.method() === 'DELETE') {
       const id = Number(path.split('/').pop());
       const variant = url.searchParams.get('variant') === 'true';
@@ -41,10 +51,10 @@ async function library(page: Page) {
         // The JPG went; the JXR now stands for the capture.
         jxrOnly = true;
         items = items.map((item) => (item.id === 1 ? { ...jxr, variant_count: 1 } : item));
-        body = { deleted_files: 1, deleted_captures: 0, removed_from_disk: 4, remaining_id: 99 };
+        body = { deleted_files: 1, deleted_captures: 0, remaining_id: 99, trash_ids: [8] };
       } else {
         items = items.filter((item) => item.id !== id);
-        body = { deleted_files: 1, deleted_captures: 1, removed_from_disk: 4 };
+        body = { deleted_files: 1, deleted_captures: 1, trash_ids: [9] };
       }
     } else if (/\/screenshots\/\d+\/order$/.test(path)) {
       body = { game_id: 1, game_name: 'Delete Test', capture_id: Number(path.split('/')[3]), ids: items.map((item) => item.id) };
@@ -71,6 +81,7 @@ test('the viewer deletes one file of a grouped capture, then a whole capture', a
   await page.getByRole('button', { name: 'Delete screenshot' }).click();
   const dialog = page.getByRole('dialog', { name: 'Delete this capture?' });
   await expect(dialog).toContainText('2 files: JPG, JXR');
+  await expect(dialog).toContainText('in the trash for 30 days');
   await dialog.getByRole('button', { name: 'Only the JPG file' }).click();
   await expect(dialog).toHaveCount(0);
   expect(deletes).toEqual(['1:variant']);
@@ -96,6 +107,14 @@ test('the viewer deletes one file of a grouped capture, then a whole capture', a
   await expect(page.getByText('2 / 5')).toBeVisible();
   await expect(page.getByText('frame-3.jpg').first()).toBeVisible();
   expect(deletes).toEqual(['1:variant', '2']);
+
+  // Undo works from inside the viewer, which stays on the capture it shows.
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'back in Delete Test' })).toBeVisible();
+  await expect(page.getByText('3 / 6')).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByText('frame-2.jpg').first()).toBeVisible();
+  expect(deletes).toEqual(['1:variant', '2', 'undo:9']);
 });
 
 test('multi-select deletes a shift-clicked range from the grid', async ({ page }, testInfo) => {
@@ -116,4 +135,10 @@ test('multi-select deletes a shift-clicked range from the grid', async ({ page }
   await expect(page.getByRole('img', { name: 'frame-3.jpg', exact: true })).toHaveCount(0);
   await expect(page.getByRole('img', { name: 'frame-5.jpg', exact: true })).toBeVisible();
   await expect(page.getByText('selected')).toHaveCount(0);
+
+  await expect(page.getByText('3 captures moved to the trash.')).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByText('3 captures are back in Delete Test.')).toBeVisible();
+  await expect(page.getByRole('img', { name: 'frame-3.jpg', exact: true })).toBeVisible();
+  expect(deletes).toEqual(['bulk:2,3,4', 'undo:7']);
 });

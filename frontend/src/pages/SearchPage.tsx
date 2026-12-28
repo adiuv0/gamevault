@@ -10,6 +10,7 @@ import { getThumbnailUrl, type DeleteResult } from '@/api/screenshots';
 import { neighbourOf } from '@/hooks/useCaptureOrder';
 import { useCaptureParam } from '@/hooks/useCaptureParam';
 import { formatDate } from '@/lib/formatters';
+import { useAfterRestore } from '@/stores/noticeStore';
 import type { SearchResult } from '@/api/search';
 import type { Game, ScreenshotListItem } from '@/lib/types';
 
@@ -114,6 +115,10 @@ export function SearchPage() {
   const loadMoreResults = useCallback(() => {
     if (hasMore && !loading) void performSearch(page + 1);
   }, [hasMore, loading, page, performSearch]);
+
+  useAfterRestore(() => {
+    if (query || hasActiveFilters) void performSearch(1);
+  });
 
   const updateResult = (id: number, change: Partial<SearchResult>) => {
     setResults((current) => current.map((result) => (

@@ -11,6 +11,7 @@ from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
 
+from backend.services import trash_service
 from backend.services.filesystem import get_screenshots_dir, sanitize_filename
 from backend.services.game_service import get_game, update_screenshot_stats
 from backend.services.hdr_processor import is_jxr
@@ -24,6 +25,7 @@ from backend.services.performance_diagnostics import recorder
 from backend.services.screenshot_service import (
     check_duplicate_hash,
     create_screenshot,
+    get_screenshot,
     get_screenshot_by_source_key,
 )
 
@@ -301,6 +303,22 @@ async def process_upload(
 
             # Check for duplicates by hash BEFORE generating thumbnails
             dup = await check_duplicate_hash(img_data["sha256_hash"])
+            if dup is None and await trash_service.restore_for_upload(sha256, game):
+                # Deleted earlier and still in the trash: it's back, note and all.
+                found = await check_duplicate_hash(sha256)
+                back = await get_screenshot(found["id"]) if found else None
+                if back:
+                    results.append(back)
+                    await report({
+                        "type": "file_complete",
+                        "file_index": file_index,
+                        "filename": back["filename"],
+                        "screenshot_id": back["id"],
+                        "total_files": total,
+                        "completed": position + 1,
+                    })
+                    file_terminal = True
+                    continue
             if dup:
                 logger.info("process_upload: DUPLICATE %s (hash=%s, dup_of=%s)",
                             original_name, img_data["sha256_hash"][:12], dup['filename'])

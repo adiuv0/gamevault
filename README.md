@@ -21,6 +21,7 @@ The current release is **1.3.0** ([changelog](CHANGELOG.md)). Updating? Read [Up
 - **Timeline View** — browse captures by day and play session, with streaks, a clickable capture calendar, most captured games, "on this day" and an hour-of-day chart
 - **Share Links** — generate public links with OpenGraph and Twitter Card meta tags for rich previews on Discord, Slack, etc.
 - **Public Gallery** — a read-only `/gallery` for visitors, showing the games you leave marked public (new games start public)
+- **Trash with Undo** — deleted games and screenshots can be brought back for 30 days, and adding a deleted game again restores it
 - **Single-User Auth** — JWT-based authentication with password setup, change, and optional disable for LAN-only setups; GameVault Sync signs in with its own revocable device token
 - **Metadata Cascade** — automatic game metadata fetching from Steam Store API, SteamGridDB, and IGDB
 - **Built for big libraries** — keyset-paginated, virtualized galleries; Timeline and Search stay in the milliseconds at 10,000 captures ([benchmark](docs/PERFORMANCE_BASELINE.md))
@@ -174,7 +175,7 @@ Migrations run by themselves at startup; some follow-up work (regrouping capture
 | `I` | Show details and the note |
 | `H` | Switch between the files of a capture (JPG, JXR, PNG) |
 | `Z`, `+`, `-`, `0` | Zoom to actual size, in, out, back to fit |
-| Delete | Delete the capture |
+| Delete | Move the capture to the trash |
 | Esc or Back | Close |
 
 With a mouse, click or scroll to zoom and drag to look around. On a phone, swipe sideways to step, pinch or double-tap to zoom, and swipe down to close.

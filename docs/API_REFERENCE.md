@@ -109,7 +109,7 @@ Revokes one device. Its next request gets 401 and the app asks to sign in again.
 
 ### `GET /api/health` — *public*
 
-Returns `{ "status": "ok", "version": "1.6.0" }`, plus `instance`, a random id
+Returns `{ "status": "ok", "version": "1.7.0" }`, plus `instance`, a random id
 created once per database. GameVault Sync uses it to tell servers apart: the
 same server under another address keeps the app's memory of what it uploaded,
 and a different server at the same address starts fresh. Used by Docker
@@ -130,7 +130,9 @@ List all games. `sort`: `name` (default), `date`, `count`. Returns
 
 ### `POST /api/games` — *201*
 
-Create a new game. Body: `{ "name": "...", "steam_app_id": null }`.
+Create a new game. Body: `{ "name": "...", "steam_app_id": null }`. A game with this
+name or app id that is in the [trash](#trash) comes back instead, under its old id;
+`restored_captures` in the response says how many captures came with it (otherwise 0).
 
 ### `GET /api/games/{id}`
 
@@ -148,9 +150,9 @@ case); `422` if it is empty.
 
 ### `DELETE /api/games/{id}`
 
-Remove a game from the database with its screenshots, annotations, share
-links and search entries. Files on disk are **not** deleted — that's a manual
-step for safety.
+Move a game to the [trash](#trash) with its screenshots, annotations and share
+links. Returns `{ "game_name": "...", "deleted_captures": n, "deleted_files": n,
+"trash_ids": [id] }`. Its files stay on disk until the trash is emptied.
 
 ### `POST /api/games/{source_id}/merge`
 
@@ -198,7 +200,7 @@ into one library entry. 400 if `name` is empty.
 
 ### `POST /api/games/cleanup-empty`
 
-Deletes every game with zero screenshots. Returns `{ "deleted_count": N,
+Deletes every game with zero screenshots, without keeping it in the trash. Returns `{ "deleted_count": N,
 "deleted_games": [...] }`.
 
 ---
@@ -230,27 +232,27 @@ page: `{ "game_id": 1, "game_name": "...", "capture_id": 5, "ids": [9, 5, 2] }`.
 
 ### `DELETE /api/screenshots/{id}`
 
-Delete a logical capture: every file grouped in it (Steam JPG, Special K JXR and
-PNG), with thumbnails, previews and full renders. Files another row still uses
-stay. Different from game deletion, which leaves files alone.
+Move a logical capture to the [trash](#trash): every file grouped in it (Steam JPG,
+Special K JXR and PNG), with its note and share links.
 
 `?variant=true` deletes only this one file and keeps the capture's other files;
 its note, share link and favourite move to a file that stays. Deleting the last
 file of a capture deletes the capture.
 
-Returns `{ "deleted_files": n, "deleted_captures": n, "removed_from_disk": n }`,
+Returns `{ "deleted_files": n, "deleted_captures": n, "trash_ids": [id] }`,
 plus `remaining_id` (the file that now represents the capture, or `null`) for a
 variant delete. 404 if the id doesn't exist.
 
 Each deleted file's sha256 is remembered, so `check-hashes` reports it as
 existing (GameVault Sync won't upload it again) and Steam / Special K imports
-skip it. Uploading the same file by hand on the Upload page brings it back.
+skip it. Restoring it, or uploading the same file by hand, brings it back.
 
 ### `POST /api/screenshots/delete`
 
 Delete several captures at once. Body: `{ "ids": [1, 2, 3] }` (1 to 2000 ids;
 unknown ids are skipped). Each id deletes its whole capture, as above. Returns
-`{ "deleted_files": n, "deleted_captures": n, "removed_from_disk": n }`.
+`{ "deleted_files": n, "deleted_captures": n, "trash_ids": [...] }`, one trash id per
+game.
 
 ### `GET /api/screenshots/{id}/image`
 
@@ -314,6 +316,43 @@ it), and never replaces one it already has.
 ### `POST /api/screenshots/{id}/share`
 
 See [Sharing](#sharing).
+
+---
+
+## Trash
+
+Every delete is one item in the trash for 30 days: a game, a selection of captures
+from one game, or one file of a capture. Restoring gives everything its old id back,
+so old links work again. All endpoints require admin authentication.
+
+### `GET /api/trash`
+
+`{ "items": [...], "keep_days": 30 }`, newest first. Each item has `id`, `kind`
+(`game`, `captures` or `file`), `game_id`, `game_name`, `deleted_at`, `expires_at`,
+`capture_count`, `file_count`, `size_bytes` and `previews` (up to six file ids).
+
+### `GET /api/trash/{id}/captures?offset=0&limit=60`
+
+The captures of one item: `{ "captures": [{ "capture_key": 5, "file_id": 12,
+"file_count": 2, "filename": "...", "taken_at": "..." }] }`.
+
+### `GET /api/trash/files/{file_id}/thumb`
+
+The small thumbnail of a deleted file.
+
+### `POST /api/trash/{id}/restore`
+
+Bring back the whole item, or some of it with the body
+`{ "captures": [capture_key, ...] }`. Returns `game_id`, `game_name`,
+`restored_files`, `restored_captures`, `already_there` (files that had been added
+again meanwhile; their note and favourite are kept) and `missing_files` (originals
+that aren't in the library folder; they stay in the trash). `409` when every
+original is missing, `404` when the item is gone.
+
+### `DELETE /api/trash/{id}` and `DELETE /api/trash`
+
+Remove one item, or everything, for good: originals, thumbnails, previews and full
+renders that nothing else uses. Returns `{ "deleted": n, "removed_from_disk": n }`.
 
 ---
 

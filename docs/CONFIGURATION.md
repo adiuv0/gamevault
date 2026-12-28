@@ -140,7 +140,8 @@ thumbnail generation. To regenerate existing thumbnails after changing
 these settings, you currently need to:
 
 1. Note the IDs of the screenshots you want to regenerate
-2. Delete the entries (`DELETE /api/screenshots/{id}` removes files)
+2. Download the originals, then delete the entries and empty the Trash (a copy
+   still in the Trash comes back with its old thumbnails)
 3. Re-import or re-upload the originals
 
 A bulk-regeneration endpoint is not implemented (yet). If you want one,

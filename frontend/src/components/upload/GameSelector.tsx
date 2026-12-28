@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown, Plus, Loader2 } from 'lucide-react';
 import { listGames, createGame } from '@/api/games';
+import { announceReadded } from '@/stores/noticeStore';
 import type { Game } from '@/lib/types';
 
 interface GameSelectorProps {
@@ -42,6 +43,7 @@ export function GameSelector({ selectedGameId, onSelect }: GameSelectorProps) {
     try {
       setCreating(true);
       const game = await createGame({ name: newName.trim() });
+      if (game.restored_captures) announceReadded(game);
       setGames((prev) => [...prev, game].sort((a, b) => a.name.localeCompare(b.name)));
       onSelect(game.id);
       setNewName('');

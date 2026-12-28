@@ -97,6 +97,7 @@ calls.
 | Auth | [`routers/auth.py`](../backend/routers/auth.py) | `backend.auth` |
 | Games | [`routers/games.py`](../backend/routers/games.py) | `services/game_service.py` |
 | Screenshots | [`routers/screenshots.py`](../backend/routers/screenshots.py) | `services/screenshot_service.py` |
+| Trash | [`routers/trash.py`](../backend/routers/trash.py) | `services/trash_service.py`, `services/screenshot_delete_service.py` |
 | Upload | [`routers/upload.py`](../backend/routers/upload.py) | `services/upload_service.py` |
 | Steam Import | [`routers/steam_import.py`](../backend/routers/steam_import.py) | `services/steam_scraper.py`, `services/steam_import_service.py` |
 | Special K Import | [`routers/specialk_import.py`](../backend/routers/specialk_import.py) | `services/specialk_import_service.py` |
@@ -164,6 +165,17 @@ with BM25 ranking.
 maintains an `_migrations` table that tracks which files have been
 applied. Each migration is a Python module with an `async upgrade(db)`
 function. Migrations run sequentially during `init_db`.
+
+**Trash.** [`services/trash_service.py`](../backend/services/trash_service.py)
+moves deleted rows into `trash_items` (one per delete) and `trash_files` (the
+screenshot row, its notes and share links as JSON) and leaves every file where it
+is. Restoring inserts the rows again under their old ids; ids are never reused.
+Files are unlinked only when an item leaves the trash for good, by hand or after 30
+days, and only if no live row and no other item uses them. A deleted screenshot
+also leaves its hash and Steam id in `deleted_screenshots`, which holds back Sync
+and the importers. A deleted game leaves no such record, so it can always be added
+again: `bring_back` restores it for `POST /api/games` and both importers, and
+`restore_for_upload` when one of its files arrives.
 
 ### Performance diagnostics
 

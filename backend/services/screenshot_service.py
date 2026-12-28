@@ -553,6 +553,26 @@ async def is_deleted_hash(sha256_hash: str) -> bool:
     return await cursor.fetchone() is not None
 
 
+async def is_deleted_steam_id(steam_id: str) -> bool:
+    """Whether this Steam screenshot was deleted from the library on purpose."""
+    db = await get_db()
+    cursor = await db.execute(
+        "SELECT 1 FROM deleted_screenshots WHERE steam_screenshot_id = ?", (steam_id,)
+    )
+    return await cursor.fetchone() is not None
+
+
+@atomic
+async def remember_deleted_steam_id(sha256_hash: str, steam_id: str) -> None:
+    """Deleted before the Steam id was kept: note it, so the next import skips the download."""
+    db = await get_db()
+    await db.execute(
+        """UPDATE deleted_screenshots SET steam_screenshot_id = ?
+           WHERE sha256_hash = ? AND steam_screenshot_id IS NULL""",
+        (steam_id, sha256_hash),
+    )
+
+
 async def check_duplicate_steam_id(steam_id: str) -> bool:
     """Check if a screenshot with this Steam ID already exists."""
     db = await get_db()

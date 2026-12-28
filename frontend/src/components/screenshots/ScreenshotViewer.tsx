@@ -32,6 +32,8 @@ import { ViewerStage } from '@/components/shared/ViewerStage';
 import { useViewerCapture } from '@/hooks/useViewerCapture';
 import { isPlainShortcut } from '@/lib/keyboard';
 import { formatDateTime, formatFileSize } from '@/lib/formatters';
+import { TRASH_DAYS } from '@/lib/trash';
+import { useAfterRestore, useNoticeStore } from '@/stores/noticeStore';
 import type {
   Screenshot,
   ScreenshotListItem,
@@ -105,6 +107,7 @@ export function ScreenshotViewer({
   const [togglingFav, setTogglingFav] = useState(false);
   const [activeVariantId, setActiveVariantId] = useState<number | null>(null);
   const [originalFailures, setOriginalFailures] = useState<Record<number, boolean>>({});
+  const showNotice = useNoticeStore((state) => state.show);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -121,6 +124,8 @@ export function ScreenshotViewer({
   } = useViewerCapture({
     captureId, order, total, onNearEnd, items, fetchDetails: getScreenshot, previewUrl: getScreenshotPreviewUrl,
   });
+  // An undo can give a capture back one of its files.
+  useAfterRestore(forget);
   const variants = useMemo(
     () => getVariants(screenshot, listItem),
     [screenshot, listItem],
@@ -311,6 +316,12 @@ export function ScreenshotViewer({
       if (result.deleted_captures === 0 && (result.remaining_id ?? listItem.id) === listItem.id) {
         forget(listItem.id);
       }
+      showNotice({
+        text: onlyThisFile && result.deleted_captures === 0
+          ? `The ${activeLabel} file is in the trash.`
+          : 'The screenshot is in the trash.',
+        trashIds: result.trash_ids,
+      });
       onDeleted?.(listItem.id, result);
     } catch (error) {
       setDeleteError(error instanceof Error ? error.message : 'Could not delete the screenshot');
@@ -492,12 +503,12 @@ export function ScreenshotViewer({
                 This capture has {fileCount} files: {variants.map((variant, index) => variantLabel(variant, index, variants)).join(', ')}.
                 Delete all of them, or only the {activeLabel} file you're looking at?
               </p>
-              <p>The files are removed from GameVault and from the library folder. This can't be undone.</p>
+              <p>What you delete stays in the trash for {TRASH_DAYS} days, and you can bring it back until then.</p>
             </>
           ) : (
             <p>
-              <strong className="text-text-primary break-all">{activeVariant.filename}</strong> is removed from GameVault
-              and from the library folder. This can't be undone.
+              <strong className="text-text-primary break-all">{activeVariant.filename}</strong> stays in the trash
+              for {TRASH_DAYS} days, and you can bring it back until then.
             </p>
           )}
         </ConfirmDialog>

@@ -21,6 +21,8 @@ from backend.services.performance_diagnostics import measure_async
 from backend.services.screenshot_service import (
     claim_unless_duplicate,
     create_screenshot,
+    is_deleted_steam_id,
+    remember_deleted_steam_id,
 )
 from backend.services.steam_capture_times import (
     format_capture_time,
@@ -369,6 +371,7 @@ async def _import_game(
     game = await get_or_create_game(
         name=game_info.name,
         steam_app_id=game_info.app_id,
+        from_trash=True,
     )
     game_id = game["id"]
     game_folder = game["folder_name"]
@@ -520,6 +523,19 @@ async def _import_claimed_screenshot(
         })
         return "skipped"
 
+    # Deleted here on purpose: don't download it just to find that out by its hash.
+    if await is_deleted_steam_id(steam_id):
+        await emit_progress(session_id, "screenshot_skipped", {
+            "steam_id": steam_id,
+            "reason": "deleted",
+            "game_name": game_name,
+            "index": index,
+            "total_for_game": total_for_game,
+            "overall_progress": overall_completed + 1,
+            "total_screenshots": total_screenshots,
+        })
+        return "skipped"
+
     # If we don't have a full image URL yet, fetch the detail page
     # to get the full-res URL. This applies to both the API path
     # (where file_url is typically empty) and the HTML scraping path.
@@ -561,6 +577,7 @@ async def _import_claimed_screenshot(
     sha256 = await asyncio.to_thread(compute_sha256_bytes, image_data)
     hash_key = f"sha:{sha256}"
     if await claim_unless_duplicate(hash_key, sha256, claimed):
+        await remember_deleted_steam_id(sha256, steam_id)
         await emit_progress(session_id, "screenshot_skipped", {
             "steam_id": steam_id,
             "reason": "duplicate_hash",

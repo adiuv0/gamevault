@@ -14,7 +14,10 @@ export async function getGame(id: number): Promise<Game> {
   return api.get(`/games/${id}`);
 }
 
-export async function createGame(data: { name: string; steam_app_id?: number }): Promise<Game> {
+/** A game that was deleted comes back from the trash, with `restored_captures` set. */
+export async function createGame(
+  data: { name: string; steam_app_id?: number },
+): Promise<Game & { restored_captures?: number }> {
   return api.post('/games', data);
 }
 
@@ -22,7 +25,7 @@ export async function updateGame(id: number, data: Partial<Game>): Promise<Game>
   return api.put(`/games/${id}`, data);
 }
 
-export async function deleteGame(id: number): Promise<void> {
+export async function deleteGame(id: number): Promise<{ game_name: string; deleted_captures: number; trash_ids: number[] }> {
   return api.delete(`/games/${id}`);
 }
 
