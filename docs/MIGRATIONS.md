@@ -24,6 +24,7 @@ rollback procedures. Migrations run automatically when GameVault starts.
 | `1.4.0` | `1.4.1` | Applies `m022` | Automated fixture upgrades the shipped `1.4.0` schema; tests cover the capture time repair `m022` queues and the regroup behind it |
 | `1.4.1` | `1.5.0` | Applies `m023` | Automated fixture upgrades the shipped `1.4.1` schema; tests cover deletes recording hashes and Sync/imports skipping them |
 | `1.5.0` | `1.5.1` | None | No schema change. From this release on, each migration runs in one transaction and the server backs up the database before running any |
+| `1.5.1` | `1.6.0` | None | No schema change |
 
 The `1.0.0` migrations add gallery indexes, logical capture groups, duplicate review,
 viewer previews, and durable import/upload jobs to Docker `0.3.1`. They do not rewrite

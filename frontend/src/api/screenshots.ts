@@ -1,5 +1,5 @@
 import { api, tokenQs } from './client';
-import type { Annotation, Screenshot, ScreenshotPage, ShareLink } from '@/lib/types';
+import type { Annotation, CaptureOrder, Screenshot, ScreenshotPage, ShareLink } from '@/lib/types';
 
 export async function listScreenshots(
   gameId: number,
@@ -23,6 +23,11 @@ export async function listScreenshotsCursor(
 
 export async function getScreenshot(id: number): Promise<Screenshot> {
   return api.get(`/screenshots/${id}`);
+}
+
+/** Ids of every capture in this one's game, in viewing order. */
+export async function getCaptureOrder(id: number, sort: string): Promise<CaptureOrder> {
+  return api.get(`/screenshots/${id}/order?sort=${sort}`);
 }
 
 export async function ungroupScreenshot(id: number): Promise<Screenshot> {

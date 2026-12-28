@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { ArrowLeft, Image, Loader2, RefreshCw } from 'lucide-react';
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner';
@@ -12,9 +12,13 @@ import {
 } from '@/components/screenshots/ScreenshotSortControl';
 import {
   galleryCoverUrl,
+  galleryGetCaptureOrder,
   galleryGetGame,
   galleryListScreenshotsCursor,
 } from '@/api/gallery';
+import { useCaptureOrder } from '@/hooks/useCaptureOrder';
+import { useCaptureParam } from '@/hooks/useCaptureParam';
+import { RESTORE_SCROLL } from '@/hooks/useScrollRestoration';
 import { formatCount, formatDate } from '@/lib/formatters';
 import type { Game, ScreenshotListItem } from '@/lib/types';
 
@@ -26,13 +30,15 @@ export function GalleryGamePage() {
   const [screenshots, setScreenshots] = useState<ScreenshotListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const { captureId, open: openCapture, show: showCapture, close: closeViewer } = useCaptureParam();
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadMoreError, setLoadMoreError] = useState(false);
   const loadingMoreRef = useRef(false);
   const requestVersionRef = useRef(0);
   const [screenshotSort, setScreenshotSort] = useState<ScreenshotSort>('date_desc');
+  const { order } = useCaptureOrder(captureId, screenshotSort, galleryGetCaptureOrder);
+  const viewerOrder = useMemo(() => order?.ids ?? screenshots.map((item) => item.id), [order, screenshots]);
   const [loadedRouteId, setLoadedRouteId] = useState<number | null>(null);
 
   useEffect(() => {
@@ -52,7 +58,6 @@ export function GalleryGamePage() {
         setScreenshots(screenshotData.screenshots);
         setNextCursor(screenshotData.next_cursor);
         setLoadMoreError(false);
-        setViewerIndex(null);
       } catch (err) {
         if (requestVersion !== requestVersionRef.current) return;
         setError(err instanceof Error ? err.message : 'Failed to load game');
@@ -123,6 +128,7 @@ export function GalleryGamePage() {
       <div className="mb-6">
         <Link
           to="/gallery"
+          state={RESTORE_SCROLL}
           className="inline-flex items-center gap-1.5 text-sm text-text-muted hover:text-text-primary transition-colors no-underline mb-3"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -198,7 +204,7 @@ export function GalleryGamePage() {
         <>
           <VirtualizedScreenshotGrid
             screenshots={screenshots}
-            onSelect={setViewerIndex}
+            onSelect={(index) => openCapture(screenshots[index].id)}
             onEndReached={nextCursor ? loadMore : undefined}
             renderItem={(screenshot, index, select) => (
               <GalleryScreenshotCard
@@ -240,12 +246,14 @@ export function GalleryGamePage() {
       )}
 
       {/* Lightbox */}
-      {viewerIndex !== null && (
+      {captureId !== null && (
         <GalleryScreenshotViewer
-          screenshots={screenshots}
-          currentIndex={viewerIndex}
-          onClose={() => setViewerIndex(null)}
-          onNavigate={setViewerIndex}
+          captureId={captureId}
+          order={viewerOrder}
+          total={order ? undefined : game.screenshot_count}
+          items={screenshots}
+          onClose={closeViewer}
+          onNavigate={showCapture}
         />
       )}
     </div>

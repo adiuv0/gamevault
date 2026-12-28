@@ -7,6 +7,33 @@ and the project loosely follows [Semantic Versioning](https://semver.org/spec/v2
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-28
+
+### Added
+
+- **Zoom.** Click a capture, scroll or press `Z` to see it at actual size, and
+  drag to look around. Switching between a capture's files keeps the zoom, so
+  you can compare them. On a phone, pinch or double-tap.
+- **Swipe** sideways to step through captures on a phone, and down to close.
+- **`F` marks a favourite** in the viewer.
+- **Every capture has its own address** that you can bookmark or open on another
+  device.
+
+### Changed
+
+- **Timeline and Search open the capture you click**, on top of the page you're
+  on, instead of only its game. Search steps through the results; the Timeline
+  steps through that game's captures. The game's name is a link to its page.
+
+### Fixed
+
+- **The viewer reaches every capture of a game.** It used to stop at the last one
+  the grid had loaded, for example at 200 of 1,200.
+- **Back closes the viewer** instead of leaving the game.
+- **Back returns to the same place** in the Library and other pages, as does the
+  Library link on a game's page. Closing the viewer lands on the capture you
+  last looked at.
+
 ## [1.5.1] - 2026-12-28
 
 ### Added

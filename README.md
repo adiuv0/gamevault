@@ -15,6 +15,7 @@ The current release is **1.3.0** ([changelog](CHANGELOG.md)). Updating? Read [Up
 - **Manual Upload** — drag-and-drop upload with automatic thumbnail generation and EXIF metadata extraction
 - **GameVault Sync** — a Windows tray app that backs up new Steam and Special K screenshots from your gaming PC on its own; sign in once with your password ([desktop/README.md](desktop/README.md))
 - **Game Library** — grid and list views, cover art, per-game screenshot counts, and metadata from Steam/SteamGridDB/IGDB
+- **Viewer** — steps through every capture of a game, zooms to actual size, has an address for each capture you can bookmark or send, and works by mouse, touch or [keys](#viewer-keys)
 - **Annotations** — rich text editor (Markdown) for adding notes to any screenshot
 - **Full-Text Search** — FTS5-powered search across game names, filenames, descriptions, and annotations with BM25 ranking
 - **Timeline View** — browse captures by day and play session, with streaks, a clickable capture calendar, most captured games, "on this day" and an hour-of-day chart
@@ -163,6 +164,20 @@ docker exec gamevault python -m backend.backup create /data/backups
 ```
 
 Migrations run by themselves at startup; some follow-up work (regrouping captures in 1.2.0, correcting Steam capture dates in 1.2.3) continues in the background. After updating to 1.2.0 or later from an older release, run **Settings > Repair image cache** once so JPEG XR and TIFF captures get full-size renders. [docs/MIGRATIONS.md](docs/MIGRATIONS.md) lists every supported upgrade path and how to roll back.
+
+## Viewer Keys
+
+| Key | Does |
+| --- | --- |
+| Left / Right | Previous / next capture |
+| `F` | Mark as favourite |
+| `I` | Show details and the note |
+| `H` | Switch between the files of a capture (JPG, JXR, PNG) |
+| `Z`, `+`, `-`, `0` | Zoom to actual size, in, out, back to fit |
+| Delete | Delete the capture |
+| Esc or Back | Close |
+
+With a mouse, click or scroll to zoom and drag to look around. On a phone, swipe sideways to step, pinch or double-tap to zoom, and swipe down to close.
 
 ## GameVault Sync
 

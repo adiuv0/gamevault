@@ -16,7 +16,11 @@ from fastapi.responses import FileResponse
 
 from backend.database import get_db
 from backend.models.game import PublicGame, PublicGameListResponse
-from backend.models.screenshot import PublicScreenshot, PublicScreenshotListResponse
+from backend.models.screenshot import (
+    CaptureOrderResponse,
+    PublicScreenshot,
+    PublicScreenshotListResponse,
+)
 from backend.services import full_render_service, game_service, screenshot_service
 from backend.services.filesystem import safe_library_path, safe_media_path
 from backend.services.media_cache_service import media_response_headers, media_version
@@ -145,6 +149,16 @@ async def gallery_get_screenshot(screenshot_id: int):
     if not screenshot:
         raise HTTPException(status_code=404, detail="Screenshot not found")
     return screenshot
+
+
+@router.get("/screenshots/{screenshot_id}/order", response_model=CaptureOrderResponse)
+async def gallery_capture_order(screenshot_id: int, sort: str = "date_desc"):
+    """Every capture of this one's public game in viewing order."""
+    await _get_public_screenshot(screenshot_id)
+    order = await screenshot_service.get_capture_order(screenshot_id, sort)
+    if order is None:
+        raise HTTPException(status_code=404, detail="Screenshot not found")
+    return order
 
 
 @router.get("/screenshots/{screenshot_id}/image")

@@ -1,5 +1,5 @@
 import { API_BASE } from '@/lib/constants';
-import type { Game, PublicScreenshot, ScreenshotPage } from '@/lib/types';
+import type { CaptureOrder, Game, PublicScreenshot, ScreenshotPage } from '@/lib/types';
 
 /**
  * Public gallery API client — no auth headers needed.
@@ -52,6 +52,10 @@ export async function galleryListScreenshotsCursor(
 
 export async function galleryGetScreenshot(screenshotId: number): Promise<PublicScreenshot> {
   return galleryGet(`/screenshots/${screenshotId}`);
+}
+
+export async function galleryGetCaptureOrder(screenshotId: number, sort: string): Promise<CaptureOrder> {
+  return galleryGet(`/screenshots/${screenshotId}/order?sort=${sort}`);
 }
 
 export function galleryCoverUrl(gameId: number, coverVersion?: string | null): string {

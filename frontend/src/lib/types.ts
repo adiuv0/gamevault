@@ -57,6 +57,14 @@ export interface ScreenshotPage {
   next_cursor: string | null;
 }
 
+export interface CaptureOrder {
+  game_id: number;
+  game_name: string;
+  capture_id: number;
+  /** Every capture of the game, in viewing order. */
+  ids: number[];
+}
+
 export interface PublicScreenshot extends ScreenshotVariant {
   game_id: number;
   variant_count: number;
