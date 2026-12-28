@@ -14,7 +14,7 @@ _EXTRA_MIME_TYPES = {
 
 from backend.auth import require_auth
 from backend.models.annotation import AnnotationCreate
-from backend.models.screenshot import ScreenshotResponse
+from backend.models.screenshot import CaptureOrderResponse, ScreenshotResponse
 from backend.services import full_render_service, screenshot_delete_service, screenshot_service
 from backend.services.screenshot_delete_service import MAX_BULK_DELETE
 from backend.services.filesystem import (
@@ -64,6 +64,15 @@ async def get_screenshot(screenshot_id: int):
     if not screenshot:
         raise HTTPException(status_code=404, detail="Screenshot not found")
     return screenshot
+
+
+@router.get("/{screenshot_id}/order", response_model=CaptureOrderResponse)
+async def get_capture_order(screenshot_id: int, sort: str = "date_desc"):
+    """Every capture of this one's game in viewing order, for the viewer's arrows."""
+    order = await screenshot_service.get_capture_order(screenshot_id, sort)
+    if order is None:
+        raise HTTPException(status_code=404, detail="Screenshot not found")
+    return order
 
 
 @router.delete("/{screenshot_id}")

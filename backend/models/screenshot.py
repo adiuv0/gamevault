@@ -72,6 +72,15 @@ class ScreenshotListResponse(BaseModel):
     next_cursor: str | None = None
 
 
+class CaptureOrderResponse(BaseModel):
+    """Ids of every capture in one game, in the order the viewer steps through."""
+
+    game_id: int
+    game_name: str
+    capture_id: int
+    ids: list[int]
+
+
 # ── Public-gallery response shapes ────────────────────────────────────────────
 # These project away internal fields (file_path, sha256_hash, exif_data,
 # steam_screenshot_id, source, ...) so the unauthenticated /api/gallery

@@ -3,9 +3,11 @@ import { LoadingSpinner } from '@/components/shared/LoadingSpinner';
 import { RouteErrorBoundary } from '@/components/shared/RouteErrorBoundary';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import { Gamepad2 } from 'lucide-react';
+import { useScrollRestoration } from '@/hooks/useScrollRestoration';
 
 export function GalleryShell() {
   const { pathname } = useLocation();
+  useScrollRestoration();
   return (
     <div className="min-h-screen flex flex-col bg-bg-primary">
       {/* Header */}

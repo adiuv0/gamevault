@@ -109,7 +109,7 @@ Revokes one device. Its next request gets 401 and the app asks to sign in again.
 
 ### `GET /api/health` — *public*
 
-Returns `{ "status": "ok", "version": "1.5.1" }`, plus `instance`, a random id
+Returns `{ "status": "ok", "version": "1.6.0" }`, plus `instance`, a random id
 created once per database. GameVault Sync uses it to tell servers apart: the
 same server under another address keeps the app's memory of what it uploaded,
 and a different server at the same address starts fresh. Used by Docker
@@ -219,6 +219,14 @@ from list responses.
 The public equivalent, `GET /api/gallery/games/{id}/screenshots`, supports
 the same `limit`, `sort`, `page`, and `cursor` contract while retaining its
 slimmer public response model.
+
+### `GET /api/screenshots/{id}/order?sort=date_desc`
+
+The ids of every capture in this one's game, in the same order as the game's
+screenshot list, so the viewer can step through all of them without loading every
+page: `{ "game_id": 1, "game_name": "...", "capture_id": 5, "ids": [9, 5, 2] }`.
+`{id}` can be any file of a capture; `capture_id` is the one the lists show.
+`GET /api/gallery/screenshots/{id}/order` is the same for public games.
 
 ### `DELETE /api/screenshots/{id}`
 

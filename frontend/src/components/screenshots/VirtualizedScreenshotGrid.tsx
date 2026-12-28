@@ -1,11 +1,12 @@
-import { VirtuosoGrid } from 'react-virtuoso';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { VirtuosoGrid, type VirtuosoGridHandle } from 'react-virtuoso';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import type { ScreenshotListItem } from '@/lib/types';
 
 interface VirtualizedScreenshotGridProps {
   screenshots: ScreenshotListItem[];
   onSelect: (index: number, shiftKey?: boolean) => void;
   onEndReached?: () => void;
+  gridRef?: Ref<VirtuosoGridHandle>;
   /** Cards receive the index and call onSelect themselves so they can be memoized. */
   renderItem: (
     screenshot: ScreenshotListItem,
@@ -32,6 +33,7 @@ export function VirtualizedScreenshotGrid({
   screenshots,
   onSelect,
   onEndReached,
+  gridRef,
   renderItem,
 }: VirtualizedScreenshotGridProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -63,6 +65,7 @@ export function VirtualizedScreenshotGrid({
     <div ref={containerRef}>
       {scrollParent !== undefined && (
         <VirtuosoGrid
+          ref={gridRef}
           useWindowScroll={scrollParent === null}
           customScrollParent={scrollParent ?? undefined}
           data={screenshots}

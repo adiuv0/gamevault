@@ -28,6 +28,8 @@ async function gallery(page: Page) {
     } else if (/\/screenshots\/\d+\/annotation$/.test(path)) {
       if (route.request().method() === 'POST') return route.fulfill({ status: 500, json: { detail: 'Save failed' } });
       body = null;
+    } else if (/\/screenshots\/\d+\/order$/.test(path)) {
+      body = { game_id: 1, game_name: game.name, capture_id: Number(path.split('/')[3]), ids: items.map((item) => item.id) };
     } else if (/\/screenshots\/\d+$/.test(path)) {
       const item = items[Number(path.split('/').pop()) - 1];
       body = { ...item, variants: item.id === 1 ? [item, { ...item, id: 999, format: 'jxr', filename: 'frame-1.jxr' }] : [item] };

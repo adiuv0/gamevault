@@ -227,6 +227,42 @@ async def list_screenshots_cursor(
     return screenshots, total, next_cursor
 
 
+@measure_async("database", "capture_order", threshold_ms=250)
+async def get_capture_order(screenshot_id: int, sort: str = "date_desc") -> dict | None:
+    """The order the viewer's arrows follow: every capture of this one's game.
+
+    Only ids, so even a game with thousands of captures is a small answer. The ids
+    and their order match ``list_screenshots_cursor``.
+    """
+    db = await get_db()
+    cursor = await db.execute(
+        """SELECT s.game_id, g.name, COALESCE(s.capture_group_id, s.id)
+           FROM screenshots s JOIN games g ON g.id = s.game_id WHERE s.id = ?""",
+        (screenshot_id,),
+    )
+    row = await cursor.fetchone()
+    if row is None:
+        return None
+    game_id, game_name, group_id = row
+    cursor = await db.execute(
+        f"""SELECT COALESCE(capture_group_id, id) AS group_id,
+                   MAX(CASE WHEN is_capture_primary = 1 THEN id END)
+            FROM screenshots
+            WHERE game_id = ?
+            GROUP BY COALESCE(capture_group_id, id)
+            ORDER BY {SCREENSHOT_SORT_CLAUSES[_normalized_sort(sort)]}""",
+        (game_id,),
+    )
+    captures = await cursor.fetchall()
+    return {
+        "game_id": game_id,
+        "game_name": game_name,
+        # A link can name any file of a capture; the lists show its main one.
+        "capture_id": next((shown for group, shown in captures if group == group_id), screenshot_id),
+        "ids": [shown for _, shown in captures if shown is not None],
+    }
+
+
 async def get_screenshot(screenshot_id: int) -> dict | None:
     """Get a single screenshot with annotation flag."""
     db = await get_db()

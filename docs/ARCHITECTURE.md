@@ -394,6 +394,12 @@ keyset pagination while legacy numbered pages remain available. The shared
 loaded captures remain available to the viewer but only the visible grid
 window and overscan buffer stay mounted in the DOM.
 
+The open capture is in the address (`?capture=<id>`, `useCaptureParam`), on the
+game, Timeline, Search and public gallery pages. The viewer steps by id through
+`GET /api/screenshots/{id}/order`, so it isn't limited to the pages the grid has
+loaded; Search uses its own result order and asks for more near the end.
+`useScrollRestoration` returns to the old scroll position on Back and Forward.
+
 The reproducible 10,000-capture benchmark measures both paths. In the
 2026-08-19 local verification run, the deepest cursor page had a 17.3 ms
 median versus 25.3 ms for the equivalent offset page.

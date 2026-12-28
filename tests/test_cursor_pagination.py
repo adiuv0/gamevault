@@ -77,3 +77,36 @@ async def test_cursor_is_opaque_and_bound_to_sort(cursor_db):
         await list_screenshots_cursor(cursor_db, cursor, limit=2, sort="name")
     with pytest.raises(ValueError, match="Invalid or incompatible"):
         await list_screenshots_cursor(cursor_db, "not-a-cursor", limit=2)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sort", ["date_desc", "date_asc", "name", "nonsense"])
+async def test_viewer_order_matches_the_grid(cursor_db, sort):
+    from backend.services.screenshot_service import get_capture_order, list_screenshots_cursor
+
+    listed, _, _ = await list_screenshots_cursor(cursor_db, None, limit=100, sort=sort)
+    order = await get_capture_order(5, sort)
+    assert order["ids"] == [item["id"] for item in listed]
+    assert (order["game_id"], order["game_name"], order["capture_id"]) == (cursor_db, "Cursor", 5)
+
+    # 4 is the JXR of capture 3: a link to it finds the capture it belongs to.
+    assert (await get_capture_order(4, sort))["capture_id"] == 3
+    assert await get_capture_order(999, sort) is None
+
+
+@pytest.mark.asyncio
+async def test_public_viewer_order_only_for_public_games(cursor_db):
+    from fastapi import HTTPException
+
+    from backend.database import get_db
+    from backend.routers.gallery import gallery_capture_order
+
+    db = await get_db()
+    await db.execute("UPDATE games SET is_public = 1")
+    await db.commit()
+    assert len((await gallery_capture_order(5))["ids"]) == 6
+    await db.execute("UPDATE games SET is_public = 0")
+    await db.commit()
+    with pytest.raises(HTTPException) as error:
+        await gallery_capture_order(5)
+    assert error.value.status_code == 404

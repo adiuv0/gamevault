@@ -1,14 +1,17 @@
-import { useCallback, useState, useEffect, useRef } from 'react';
+import { useCallback, useMemo, useState, useEffect, useRef, type MouseEvent } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { Search, Filter, Heart, MessageSquare, X, Loader2, Image } from 'lucide-react';
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { search } from '@/api/search';
 import { listGames } from '@/api/games';
-import { getThumbnailUrl } from '@/api/screenshots';
+import { ScreenshotViewer } from '@/components/screenshots/ScreenshotViewer';
+import { getThumbnailUrl, type DeleteResult } from '@/api/screenshots';
+import { neighbourOf } from '@/hooks/useCaptureOrder';
+import { useCaptureParam } from '@/hooks/useCaptureParam';
 import { formatDate } from '@/lib/formatters';
 import type { SearchResult } from '@/api/search';
-import type { Game } from '@/lib/types';
+import type { Game, ScreenshotListItem } from '@/lib/types';
 
 export function SearchPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -53,7 +56,10 @@ export function SearchPage() {
       if (pageNum === 1) {
         setResults(data.results);
       } else {
-        setResults((prev) => [...prev, ...data.results]);
+        setResults((prev) => {
+          const shown = new Set(prev.map((result) => result.screenshot_id));
+          return [...prev, ...data.results.filter((result) => !shown.has(result.screenshot_id))];
+        });
       }
       setTotal(data.total);
       setHasMore(data.has_more);
@@ -89,6 +95,48 @@ export function SearchPage() {
       setTotal(0);
     }
   }, [query, hasActiveFilters, performSearch]);
+
+  // The viewer opens on top of the results and steps through them.
+  const { captureId, open: openCapture, show: showCapture, close: closeViewer } = useCaptureParam();
+  const resultIds = useMemo(() => results.map((result) => result.screenshot_id), [results]);
+  const viewerItems = useMemo<ScreenshotListItem[]>(() => results.map((result) => ({
+    id: result.screenshot_id,
+    game_id: result.game_id,
+    filename: result.filename,
+    media_version: result.media_version ?? '',
+    taken_at: result.taken_at,
+    uploaded_at: result.uploaded_at,
+    is_favorite: Boolean(result.is_favorite),
+    has_annotation: Boolean(result.has_annotation),
+    variant_count: 1,
+  })), [results]);
+  const viewedResult = results.find((result) => result.screenshot_id === captureId);
+  const loadMoreResults = useCallback(() => {
+    if (hasMore && !loading) void performSearch(page + 1);
+  }, [hasMore, loading, page, performSearch]);
+
+  const updateResult = (id: number, change: Partial<SearchResult>) => {
+    setResults((current) => current.map((result) => (
+      result.screenshot_id === id ? { ...result, ...change } : result
+    )));
+  };
+
+  const handleViewerDeleted = (id: number, result: DeleteResult) => {
+    if (result.deleted_captures === 0) {
+      const remaining = result.remaining_id ?? id;
+      if (remaining === id) return;
+      updateResult(id, { screenshot_id: remaining, media_version: undefined });
+      showCapture(remaining);
+      return;
+    }
+    const nextId = neighbourOf(resultIds, id);
+    if (nextId === null) closeViewer();
+    else showCapture(nextId);
+    setResults((current) => current.filter((item) => item.screenshot_id !== id));
+    setTotal((current) => Math.max(0, current - 1));
+    // Later results moved up by one: read the last page again, so none is skipped.
+    setPage((current) => Math.max(0, current - 1));
+  };
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -268,7 +316,7 @@ export function SearchPage() {
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
             {results.map((result) => (
-              <SearchResultCard key={result.screenshot_id} result={result} />
+              <SearchResultCard key={result.screenshot_id} result={result} onOpen={openCapture} />
             ))}
           </div>
 
@@ -286,11 +334,28 @@ export function SearchPage() {
           )}
         </>
       )}
+
+      {captureId !== null && (
+        <ScreenshotViewer
+          captureId={captureId}
+          order={resultIds}
+          total={total}
+          onNearEnd={loadMoreResults}
+          items={viewerItems}
+          game={viewedResult && { id: viewedResult.game_id, name: viewedResult.game_name }}
+          onClose={closeViewer}
+          onNavigate={showCapture}
+          onFavoriteToggle={(id, isFavorite) => updateResult(id, { is_favorite: isFavorite })}
+          onAnnotationChanged={(id, hasAnnotation) => updateResult(id, { has_annotation: hasAnnotation })}
+          onGroupingChanged={() => { closeViewer(); void performSearch(1); }}
+          onDeleted={handleViewerDeleted}
+        />
+      )}
     </div>
   );
 }
 
-function SearchResultCard({ result }: { result: SearchResult }) {
+function SearchResultCard({ result, onOpen }: { result: SearchResult; onOpen: (id: number) => void }) {
   // Thumbnails need the auth token and media version like every other grid;
   // without the token they all returned 401 when login is enabled.
   const thumbnailUrl = result.screenshot_id
@@ -302,7 +367,13 @@ function SearchResultCard({ result }: { result: SearchResult }) {
 
   return (
     <Link
-      to={`/games/${result.game_id}`}
+      // A new tab gets the capture on its game's page; a plain click opens it right here.
+      to={`/games/${result.game_id}?capture=${result.screenshot_id}`}
+      onClick={(event: MouseEvent) => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        onOpen(result.screenshot_id);
+      }}
       className="group block rounded-lg overflow-hidden bg-bg-secondary border border-border hover:border-accent-primary/50 transition-all duration-200 no-underline"
     >
       {/* Thumbnail */}

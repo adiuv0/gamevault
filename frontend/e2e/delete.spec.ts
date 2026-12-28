@@ -46,6 +46,8 @@ async function library(page: Page) {
         items = items.filter((item) => item.id !== id);
         body = { deleted_files: 1, deleted_captures: 1, removed_from_disk: 4 };
       }
+    } else if (/\/screenshots\/\d+\/order$/.test(path)) {
+      body = { game_id: 1, game_name: 'Delete Test', capture_id: Number(path.split('/')[3]), ids: items.map((item) => item.id) };
     } else if (/\/screenshots\/\d+$/.test(path)) {
       const id = Number(path.split('/').pop());
       if (id === 99 || (id === 1 && jxrOnly)) body = { ...jxr, variant_count: 1, variants: [jxr] };

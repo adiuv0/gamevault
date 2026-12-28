@@ -38,6 +38,7 @@ SUPPORTED_RELEASE_SCHEMAS = {
     "1.4.0": MIGRATIONS[:21],
     "1.4.1": MIGRATIONS[:22],
     "1.5.0": MIGRATIONS[:23],
+    "1.5.1": MIGRATIONS[:23],
 }
 
 

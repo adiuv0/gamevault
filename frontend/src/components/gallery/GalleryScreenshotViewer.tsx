@@ -16,7 +16,9 @@ import {
 } from '@/api/gallery';
 import { formatDateTime, formatFileSize } from '@/lib/formatters';
 import { ProgressiveImage } from '@/components/shared/ProgressiveImage';
-import { usePreloadImages } from '@/hooks/usePreloadImages';
+import { ViewerStage } from '@/components/shared/ViewerStage';
+import { useViewerCapture } from '@/hooks/useViewerCapture';
+import { isPlainShortcut } from '@/lib/keyboard';
 import type {
   PublicScreenshot,
   ScreenshotListItem,
@@ -49,29 +51,30 @@ function variantLabel(variant: ScreenshotVariant, index: number, variants: Scree
 }
 
 interface GalleryScreenshotViewerProps {
-  screenshots: ScreenshotListItem[];
-  currentIndex: number;
+  captureId: number;
+  /** Capture ids in the order the arrows follow. */
+  order: number[];
+  total?: number;
+  items: ScreenshotListItem[];
   onClose: () => void;
-  onNavigate: (index: number) => void;
+  onNavigate: (id: number) => void;
 }
 
 export function GalleryScreenshotViewer({
-  screenshots,
-  currentIndex,
+  captureId,
+  order,
+  total,
+  items,
   onClose,
   onNavigate,
 }: GalleryScreenshotViewerProps) {
   const [showInfo, setShowInfo] = useState(false);
   const [activeVariantId, setActiveVariantId] = useState<number | null>(null);
-  const [detailsById, setDetailsById] = useState<Record<number, PublicScreenshot>>({});
-  const [detailErrorId, setDetailErrorId] = useState<number | null>(null);
   const [originalFailures, setOriginalFailures] = useState<Record<number, boolean>>({});
 
-  const listItem = screenshots[currentIndex];
-  const screenshot = listItem ? detailsById[listItem.id] : undefined;
-  const detailError = detailErrorId === listItem?.id;
-  const hasPrev = currentIndex > 0;
-  const hasNext = currentIndex < screenshots.length - 1;
+  const { item: listItem, details: screenshot, detailError, index, count, prevId, nextId } = useViewerCapture({
+    captureId, order, total, items, fetchDetails: galleryGetScreenshot, previewUrl: galleryPreviewUrl,
+  });
   const variants = useMemo(
     () => getVariants(screenshot, listItem),
     [screenshot, listItem],
@@ -85,31 +88,6 @@ export function GalleryScreenshotViewer({
   ) || /\.(jxr|wdp|tiff?)$/i.test(activeVariant?.filename || '');
   const usePreview = !!activeVariant && !!originalFailures[activeVariant.id];
 
-  const prevItem = screenshots[currentIndex - 1];
-  const nextItem = screenshots[currentIndex + 1];
-  usePreloadImages([
-    nextItem && galleryPreviewUrl(nextItem.id, nextItem.media_version),
-    prevItem && galleryPreviewUrl(prevItem.id, prevItem.media_version),
-  ]);
-
-  useEffect(() => {
-    if (!listItem || detailsById[listItem.id]) return;
-    let cancelled = false;
-    galleryGetScreenshot(listItem.id)
-      .then((details) => {
-        if (!cancelled) {
-          setDetailsById((current) => ({ ...current, [listItem.id]: details }));
-          setDetailErrorId(null);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setDetailErrorId(listItem.id);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [detailsById, listItem]);
-
   const handleCycleVariant = useCallback(() => {
     if (variants.length < 2 || !activeVariant) return;
     const currentVariantIndex = variants.findIndex((variant) => variant.id === activeVariant.id);
@@ -117,18 +95,17 @@ export function GalleryScreenshotViewer({
   }, [activeVariant, variants]);
 
   const handlePrev = useCallback(() => {
-    if (hasPrev) onNavigate(currentIndex - 1);
-  }, [hasPrev, currentIndex, onNavigate]);
+    if (prevId !== null) onNavigate(prevId);
+  }, [prevId, onNavigate]);
 
   const handleNext = useCallback(() => {
-    if (hasNext) onNavigate(currentIndex + 1);
-  }, [hasNext, currentIndex, onNavigate]);
+    if (nextId !== null) onNavigate(nextId);
+  }, [nextId, onNavigate]);
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      // Leave browser shortcuts alone (Ctrl+H is History, Alt+Left is Back).
-      if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
-      switch (e.key) {
+      if (!isPlainShortcut(e)) return;
+      switch (e.key.length === 1 ? e.key.toLowerCase() : e.key) {
         case 'Escape':
           onClose();
           break;
@@ -158,16 +135,36 @@ export function GalleryScreenshotViewer({
     };
   }, [handleKeyDown]);
 
-  if (!listItem || !activeVariant) return null;
+  if (!listItem || !activeVariant) {
+    return (
+      <div className="fixed inset-0 z-50 bg-black/95 flex flex-col items-center justify-center gap-4 text-sm text-text-secondary">
+        {detailError ? (
+          <>
+            <p role="alert">This capture can't be shown. It may have been removed.</p>
+            <button
+              onClick={onClose}
+              className="px-4 py-2 bg-bg-tertiary text-text-primary rounded-md hover:bg-bg-tertiary/80 transition-colors"
+            >
+              Close
+            </button>
+          </>
+        ) : (
+          <Loader2 className="h-6 w-6 animate-spin text-white/40" aria-label="Loading capture" />
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-50 bg-black/95 flex flex-col">
       {/* Top bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-3 bg-black/50">
         <div className="min-w-0 flex items-center gap-3 sm:gap-4">
-          <span className="text-sm text-text-secondary">
-            {currentIndex + 1} / {screenshots.length}
-          </span>
+          {index >= 0 && (
+            <span className="text-sm text-text-secondary whitespace-nowrap tabular-nums">
+              {(index + 1).toLocaleString()} / {count.toLocaleString()}
+            </span>
+          )}
           <span className="text-sm text-text-muted truncate max-w-[10rem] sm:max-w-xs">
             {activeVariant.filename}
           </span>
@@ -229,17 +226,19 @@ export function GalleryScreenshotViewer({
       {/* Main area */}
       <div className="flex-1 flex relative overflow-hidden">
         {/* Navigation arrows */}
-        {hasPrev && (
+        {prevId !== null && (
           <button
             onClick={handlePrev}
+            aria-label="Previous capture"
             className="absolute left-2 top-1/2 -translate-y-1/2 z-10 p-3 rounded-full bg-black/50 hover:bg-black/70 transition-colors"
           >
             <ChevronLeft className="h-6 w-6 text-white" />
           </button>
         )}
-        {hasNext && (
+        {nextId !== null && (
           <button
             onClick={handleNext}
+            aria-label="Next capture"
             className="absolute right-2 top-1/2 -translate-y-1/2 z-10 p-3 rounded-full bg-black/50 hover:bg-black/70 transition-colors"
           >
             <ChevronRight className="h-6 w-6 text-white" />
@@ -247,7 +246,14 @@ export function GalleryScreenshotViewer({
         )}
 
         {/* Image */}
-        <div className={`flex-1 flex items-center justify-center p-4 ${showInfo ? 'sm:mr-80' : ''}`}>
+        <ViewerStage
+          captureId={listItem.id}
+          imageWidth={activeVariant.width}
+          onPrev={prevId !== null ? handlePrev : undefined}
+          onNext={nextId !== null ? handleNext : undefined}
+          onClose={onClose}
+          className={showInfo ? 'sm:mr-80' : ''}
+        >
           <ProgressiveImage
             key={activeVariant.id}
             previewUrl={galleryPreviewUrl(activeVariant.id, activeVariant.media_version)}
@@ -263,7 +269,7 @@ export function GalleryScreenshotViewer({
               }));
             }}
           />
-        </div>
+        </ViewerStage>
 
         {/* Info panel */}
         {showInfo && (

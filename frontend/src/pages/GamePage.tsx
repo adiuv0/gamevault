@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import type { VirtuosoGridHandle } from 'react-virtuoso';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import { ArrowLeft, Upload, Image, Trash2, Loader2, RefreshCw, CheckCircle2, AlertCircle, Globe, Lock, GitMerge, Search, CheckSquare, X } from 'lucide-react';
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner';
@@ -14,11 +15,15 @@ import { getGame, deleteGame, updateGame, getCoverUrl, listGames, mergeGameInto 
 import {
   listScreenshotsCursor,
   getScreenshotPreviewUrl,
+  getCaptureOrder,
   getScreenshot,
   deleteScreenshots,
   type DeleteResult,
 } from '@/api/screenshots';
 import { fetchGameMetadata } from '@/api/metadata';
+import { neighbourOf, useCaptureOrder } from '@/hooks/useCaptureOrder';
+import { useCaptureParam } from '@/hooks/useCaptureParam';
+import { RESTORE_SCROLL } from '@/hooks/useScrollRestoration';
 import { formatCount, formatDate, formatMonthYear, isHexColor } from '@/lib/formatters';
 import type { Game, ScreenshotListItem } from '@/lib/types';
 
@@ -36,13 +41,17 @@ export function GamePage() {
   const heroGameRef = useRef<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const { captureId, open: openCapture, show: showCapture, close: closeViewer } = useCaptureParam();
+  const gridRef = useRef<VirtuosoGridHandle>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadMoreError, setLoadMoreError] = useState(false);
   const loadingMoreRef = useRef(false);
   const requestVersionRef = useRef(0);
   const [screenshotSort, setScreenshotSort] = useState<ScreenshotSort>('date_desc');
+  const { order, replace: replaceInOrder } = useCaptureOrder(captureId, screenshotSort, getCaptureOrder);
+  // Until the full order arrives, step through the captures already in the grid.
+  const viewerOrder = useMemo(() => order?.ids ?? screenshots.map((item) => item.id), [order, screenshots]);
   const [deleting, setDeleting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [fetchingMeta, setFetchingMeta] = useState(false);
@@ -85,7 +94,6 @@ export function GamePage() {
       }
       setNextCursor(screenshotData.next_cursor);
       setLoadMoreError(false);
-      setViewerIndex(null);
       setSelectedIds(new Set());
       lastSelectedIndex.current = null;
     } catch (err) {
@@ -126,6 +134,35 @@ export function GamePage() {
     }
   }, [gameId, nextCursor, screenshotSort]);
 
+  // Read through refs so the card callback stays stable: memoized cards then
+  // re-render only when their own selection changes, not on every page load.
+  const listRef = useRef(screenshots);
+  const selectingRef = useRef(selecting);
+  useEffect(() => {
+    listRef.current = screenshots;
+    selectingRef.current = selecting;
+  }, [screenshots, selecting]);
+
+  // Keep the grid a little ahead of the viewer, so closing it lands on the capture last seen.
+  const viewerPosition = captureId === null ? -1 : viewerOrder.indexOf(captureId);
+  useEffect(() => {
+    const ahead = viewerPosition - screenshots.length;
+    if (viewerPosition >= 0 && ahead >= -10 && ahead <= 60) void loadMore();
+  }, [loadMore, screenshots.length, viewerPosition]);
+
+  const viewed = useRef<{ first: number; last: number } | null>(null);
+  useEffect(() => {
+    if (captureId !== null) {
+      viewed.current = { first: viewed.current?.first ?? captureId, last: captureId };
+      return;
+    }
+    const seen = viewed.current;
+    viewed.current = null;
+    if (!seen || seen.first === seen.last) return;
+    const index = listRef.current.findIndex((item) => item.id === seen.last);
+    if (index >= 0) gridRef.current?.scrollToIndex({ index, align: 'center' });
+  }, [captureId]);
+
   const handleFavoriteToggle = useCallback((screenshotId: number, isFav: boolean) => {
     setScreenshots((prev) =>
       prev.map((s) =>
@@ -143,24 +180,16 @@ export function GamePage() {
   useEffect(() => {
     if (!selecting) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented && viewerIndex === null) stopSelecting();
+      if (event.key === 'Escape' && !event.defaultPrevented && captureId === null) stopSelecting();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [selecting, stopSelecting, viewerIndex]);
-
-  // Read through refs so the card callback stays stable: memoized cards then
-  // re-render only when their own selection changes, not on every page load.
-  const listRef = useRef(screenshots);
-  const selectingRef = useRef(selecting);
-  useEffect(() => {
-    listRef.current = screenshots;
-    selectingRef.current = selecting;
-  }, [screenshots, selecting]);
+  }, [selecting, stopSelecting, captureId]);
 
   const handleCardSelect = useCallback((index: number, shiftKey?: boolean) => {
     if (!selectingRef.current) {
-      setViewerIndex(index);
+      const capture = listRef.current[index];
+      if (capture) openCapture(capture.id);
       return;
     }
     const from = lastSelectedIndex.current;
@@ -181,7 +210,7 @@ export function GamePage() {
       return next;
     });
     lastSelectedIndex.current = index;
-  }, []);
+  }, [openCapture]);
 
   // Counts and first/last capture dates come from the server after any delete.
   const refreshGame = useCallback(() => {
@@ -197,6 +226,10 @@ export function GamePage() {
     if (result.deleted_captures === 0) {
       // One file of the capture went; the capture stays, maybe shown by another file now.
       const remainingId = result.remaining_id ?? id;
+      if (remainingId !== id) {
+        replaceInOrder(id, remainingId);
+        showCapture(remainingId);
+      }
       try {
         const capture = await getScreenshot(remainingId);
         setScreenshots((current) => current.map((item) => (item.id === id ? {
@@ -216,15 +249,14 @@ export function GamePage() {
       refreshGame();
       return;
     }
-    const remaining = screenshots.filter((item) => item.id !== id);
-    removeCaptures(new Set([id]));
     // Stay at the same spot: the next capture slides into it.
-    setViewerIndex((index) => {
-      if (index === null || remaining.length === 0) return null;
-      return Math.min(index, remaining.length - 1);
-    });
+    const nextId = neighbourOf(viewerOrder, id);
+    if (nextId === null) closeViewer();
+    else showCapture(nextId);
+    replaceInOrder(id, null);
+    removeCaptures(new Set([id]));
     refreshGame();
-  }, [fetchData, refreshGame, removeCaptures, screenshots]);
+  }, [closeViewer, fetchData, refreshGame, removeCaptures, replaceInOrder, showCapture, viewerOrder]);
 
   const handleBulkDelete = async () => {
     if (selectedIds.size === 0) return;
@@ -346,6 +378,7 @@ export function GamePage() {
         <div className={`relative px-4 sm:px-8 pb-5 ${heroShot ? 'pt-4 sm:pt-5' : 'pt-4 sm:pt-6'}`}>
           <Link
             to="/"
+            state={RESTORE_SCROLL}
             className="inline-flex items-center gap-1.5 text-sm text-text-secondary hover:text-text-primary transition-colors no-underline"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -510,6 +543,7 @@ export function GamePage() {
         <>
           <ScreenshotGallery
             screenshots={screenshots}
+            gridRef={gridRef}
             onSelect={handleCardSelect}
             onEndReached={nextCursor ? loadMore : undefined}
             selecting={selecting}
@@ -547,13 +581,15 @@ export function GamePage() {
       )}
 
       {/* Lightbox */}
-      {viewerIndex !== null && (
+      {captureId !== null && (
         <ScreenshotViewer
-          screenshots={screenshots}
-          currentIndex={viewerIndex}
-          onClose={() => setViewerIndex(null)}
-          onNavigate={setViewerIndex}
-          onGroupingChanged={() => { setViewerIndex(null); void fetchData(); }}
+          captureId={captureId}
+          order={viewerOrder}
+          total={order ? undefined : game.screenshot_count}
+          items={screenshots}
+          onClose={closeViewer}
+          onNavigate={showCapture}
+          onGroupingChanged={() => { closeViewer(); void fetchData(); }}
           onDeleted={(id, result) => void handleViewerDeleted(id, result)}
           onFavoriteToggle={handleFavoriteToggle}
           onAnnotationChanged={(id, has) => {
@@ -567,7 +603,7 @@ export function GamePage() {
       )}
 
       {/* Multi-select bar: stays in view while scrolling the grid. */}
-      {selecting && viewerIndex === null && (
+      {selecting && captureId === null && (
         <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 pl-4 pr-2 py-2 rounded-full bg-bg-secondary/95 border border-border shadow-xl shadow-black/50">
           <span className="text-sm text-text-primary tabular-nums whitespace-nowrap" aria-live="polite">
             {selectedIds.size === 0 ? 'Click captures to select' : `${selectedIds.size.toLocaleString()} selected`}

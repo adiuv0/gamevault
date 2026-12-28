@@ -1,4 +1,5 @@
 import { useEffect, useCallback, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   X,
   ChevronLeft,
@@ -27,7 +28,9 @@ import { toggleFavorite, createShareLink, getShareLink, deleteShareLink } from '
 import { AnnotationEditor } from './AnnotationEditor';
 import { ProgressiveImage } from '@/components/shared/ProgressiveImage';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
-import { usePreloadImages } from '@/hooks/usePreloadImages';
+import { ViewerStage } from '@/components/shared/ViewerStage';
+import { useViewerCapture } from '@/hooks/useViewerCapture';
+import { isPlainShortcut } from '@/lib/keyboard';
 import { formatDateTime, formatFileSize } from '@/lib/formatters';
 import type {
   Screenshot,
@@ -63,10 +66,18 @@ function variantLabel(variant: ScreenshotVariant, index: number, variants: Scree
 }
 
 interface ScreenshotViewerProps {
-  screenshots: ScreenshotListItem[];
-  currentIndex: number;
+  captureId: number;
+  /** Capture ids in the order the arrows follow. */
+  order: number[];
+  /** Captures there are in all, when `order` holds only the ones loaded so far. */
+  total?: number;
+  onNearEnd?: () => void;
+  /** Captures the page already has, shown without waiting for a request. */
+  items: ScreenshotListItem[];
+  /** Shown as a link when the viewer was opened somewhere other than the game's page. */
+  game?: { id: number; name: string } | null;
   onClose: () => void;
-  onNavigate: (index: number) => void;
+  onNavigate: (id: number) => void;
   onFavoriteToggle?: (id: number, isFav: boolean) => void;
   onAnnotationChanged?: (id: number, hasAnnotation: boolean) => void;
   onGroupingChanged?: () => void;
@@ -75,8 +86,12 @@ interface ScreenshotViewerProps {
 }
 
 export function ScreenshotViewer({
-  screenshots,
-  currentIndex,
+  captureId,
+  order,
+  total,
+  onNearEnd,
+  items,
+  game,
   onClose,
   onNavigate,
   onFavoriteToggle,
@@ -89,8 +104,6 @@ export function ScreenshotViewer({
   const [groupError, setGroupError] = useState<string | null>(null);
   const [togglingFav, setTogglingFav] = useState(false);
   const [activeVariantId, setActiveVariantId] = useState<number | null>(null);
-  const [detailsById, setDetailsById] = useState<Record<number, Screenshot>>({});
-  const [detailErrorId, setDetailErrorId] = useState<number | null>(null);
   const [originalFailures, setOriginalFailures] = useState<Record<number, boolean>>({});
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -103,11 +116,11 @@ export function ScreenshotViewer({
   const [shareCopied, setShareCopied] = useState(false);
   const [shareDeleting, setShareDeleting] = useState(false);
 
-  const listItem = screenshots[currentIndex];
-  const screenshot = listItem ? detailsById[listItem.id] : undefined;
-  const detailError = detailErrorId === listItem?.id;
-  const hasPrev = currentIndex > 0;
-  const hasNext = currentIndex < screenshots.length - 1;
+  const {
+    item: listItem, details: screenshot, detailError, index, count, prevId, nextId, loadingNext, patch, forget,
+  } = useViewerCapture({
+    captureId, order, total, onNearEnd, items, fetchDetails: getScreenshot, previewUrl: getScreenshotPreviewUrl,
+  });
   const variants = useMemo(
     () => getVariants(screenshot, listItem),
     [screenshot, listItem],
@@ -120,31 +133,6 @@ export function ScreenshotViewer({
     activeVariant?.format?.toLowerCase() || '',
   ) || /\.(jxr|wdp|tiff?)$/i.test(activeVariant?.filename || '');
   const usePreview = !!activeVariant && !!originalFailures[activeVariant.id];
-
-  const prevItem = screenshots[currentIndex - 1];
-  const nextItem = screenshots[currentIndex + 1];
-  usePreloadImages([
-    nextItem && getScreenshotPreviewUrl(nextItem.id, nextItem.media_version),
-    prevItem && getScreenshotPreviewUrl(prevItem.id, prevItem.media_version),
-  ]);
-
-  useEffect(() => {
-    if (!listItem || detailsById[listItem.id]) return;
-    let cancelled = false;
-    getScreenshot(listItem.id)
-      .then((details) => {
-        if (!cancelled) {
-          setDetailsById((current) => ({ ...current, [listItem.id]: details }));
-          setDetailErrorId(null);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setDetailErrorId(listItem.id);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [detailsById, listItem]);
 
   // Wait for the capture's file list, so the dialog can say what a delete removes.
   const canDelete = !!screenshot || detailError;
@@ -171,18 +159,30 @@ export function ScreenshotViewer({
   }, [listItem?.id]);
 
   const handlePrev = useCallback(() => {
-    if (hasPrev) onNavigate(currentIndex - 1);
-  }, [hasPrev, currentIndex, onNavigate]);
+    if (prevId !== null) onNavigate(prevId);
+  }, [prevId, onNavigate]);
 
   const handleNext = useCallback(() => {
-    if (hasNext) onNavigate(currentIndex + 1);
-  }, [hasNext, currentIndex, onNavigate]);
+    if (nextId !== null) onNavigate(nextId);
+  }, [nextId, onNavigate]);
+
+  const handleFavoriteToggle = useCallback(async () => {
+    if (togglingFav || !listItem) return;
+    try {
+      setTogglingFav(true);
+      const result = await toggleFavorite(listItem.id);
+      patch(listItem.id, { is_favorite: result.is_favorite });
+      onFavoriteToggle?.(listItem.id, result.is_favorite);
+    } catch {
+      // ignore
+    } finally {
+      setTogglingFav(false);
+    }
+  }, [listItem, onFavoriteToggle, patch, togglingFav]);
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      const target = e.target;
-      if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey
-        || (target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable="true"]'))) return;
+      if (!isPlainShortcut(e)) return;
       // The delete dialog handles its own keys.
       if (confirmDelete) return;
       // Don't handle keyboard shortcuts if share panel is open (for text selection)
@@ -193,7 +193,7 @@ export function ScreenshotViewer({
         }
         return;
       }
-      switch (e.key) {
+      switch (e.key.length === 1 ? e.key.toLowerCase() : e.key) {
         case 'Escape':
           onClose();
           break;
@@ -209,12 +209,15 @@ export function ScreenshotViewer({
         case 'h':
           handleCycleVariant();
           break;
+        case 'f':
+          if (!e.repeat) void handleFavoriteToggle();
+          break;
         case 'Delete':
           if (onDeleted && canDelete) setConfirmDelete(true);
           break;
       }
     },
-    [onClose, handlePrev, handleNext, handleCycleVariant, showSharePanel, confirmDelete, onDeleted, canDelete],
+    [onClose, handlePrev, handleNext, handleCycleVariant, handleFavoriteToggle, showSharePanel, confirmDelete, onDeleted, canDelete],
   );
 
   useEffect(() => {
@@ -225,19 +228,6 @@ export function ScreenshotViewer({
       document.body.style.overflow = '';
     };
   }, [handleKeyDown]);
-
-  const handleFavoriteToggle = async () => {
-    if (togglingFav || !listItem) return;
-    try {
-      setTogglingFav(true);
-      const result = await toggleFavorite(listItem.id);
-      onFavoriteToggle?.(listItem.id, result.is_favorite);
-    } catch {
-      // ignore
-    } finally {
-      setTogglingFav(false);
-    }
-  };
 
   const handleShareToggle = async () => {
     if (!listItem) return;
@@ -317,12 +307,10 @@ export function ScreenshotViewer({
       const result = await deleteScreenshot(onlyThisFile ? activeVariant.id : listItem.id, onlyThisFile);
       setConfirmDelete(false);
       setActiveVariantId(null);
-      // The capture's files changed: fetch its details again when it's shown.
-      setDetailsById((current) => {
-        const next = { ...current };
-        delete next[listItem.id];
-        return next;
-      });
+      // The capture stays with one file less: read its files again.
+      if (result.deleted_captures === 0 && (result.remaining_id ?? listItem.id) === listItem.id) {
+        forget(listItem.id);
+      }
       onDeleted?.(listItem.id, result);
     } catch (error) {
       setDeleteError(error instanceof Error ? error.message : 'Could not delete the screenshot');
@@ -331,7 +319,25 @@ export function ScreenshotViewer({
     }
   };
 
-  if (!listItem || !activeVariant) return null;
+  if (!listItem || !activeVariant) {
+    return (
+      <div className="fixed inset-0 z-50 bg-black/95 flex flex-col items-center justify-center gap-4 text-sm text-text-secondary">
+        {detailError ? (
+          <>
+            <p role="alert">This capture can't be shown. It may have been deleted.</p>
+            <button
+              onClick={onClose}
+              className="px-4 py-2 bg-bg-tertiary text-text-primary rounded-md hover:bg-bg-tertiary/80 transition-colors"
+            >
+              Close
+            </button>
+          </>
+        ) : (
+          <Loader2 className="h-6 w-6 animate-spin text-white/40" aria-label="Loading capture" />
+        )}
+      </div>
+    );
+  }
 
   const fileCount = variants.length;
   const activeLabel = variantLabel(activeVariant, variants.indexOf(activeVariant), variants);
@@ -341,10 +347,21 @@ export function ScreenshotViewer({
       {/* Top bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-3 bg-black/50">
         <div className="min-w-0 flex items-center gap-3 sm:gap-4">
-          <span className="text-sm text-text-secondary">
-            {currentIndex + 1} / {screenshots.length}
-          </span>
-          <span className="text-sm text-text-muted truncate max-w-[10rem] sm:max-w-xs">
+          {index >= 0 && (
+            <span className="text-sm text-text-secondary whitespace-nowrap tabular-nums">
+              {(index + 1).toLocaleString()} / {count.toLocaleString()}
+            </span>
+          )}
+          {game && (
+            <Link
+              to={`/games/${game.id}`}
+              className="text-sm text-text-primary hover:text-accent-primary transition-colors no-underline truncate max-w-[10rem] sm:max-w-xs"
+              title={`Open ${game.name}`}
+            >
+              {game.name}
+            </Link>
+          )}
+          <span className={`text-sm text-text-muted truncate max-w-[10rem] sm:max-w-xs ${game ? 'hidden sm:inline' : ''}`}>
             {activeVariant.filename}
           </span>
           {!screenshot && !detailError && (
@@ -361,7 +378,7 @@ export function ScreenshotViewer({
                 setGroupError(null);
                 try {
                   await ungroupScreenshot(activeVariant.id);
-                  setDetailsById({});
+                  forget();
                   onGroupingChanged?.();
                 } catch (error) {
                   setGroupError(error instanceof Error ? error.message : 'Could not ungroup variant');
@@ -393,7 +410,8 @@ export function ScreenshotViewer({
           <button
             onClick={handleFavoriteToggle}
             className="p-2 rounded-md hover:bg-white/10 transition-colors"
-            title="Toggle favorite"
+            title="Toggle favorite (f)"
+            aria-pressed={!!listItem.is_favorite}
           >
             <Heart
               className={`h-5 w-5 ${
@@ -489,25 +507,37 @@ export function ScreenshotViewer({
       {groupError && <p role="alert" className="px-4 text-sm text-accent-danger">{groupError}</p>}
       <div className="flex-1 flex relative overflow-hidden">
         {/* Navigation arrows */}
-        {hasPrev && (
+        {prevId !== null && (
           <button
             onClick={handlePrev}
+            aria-label="Previous capture"
             className="absolute left-2 top-1/2 -translate-y-1/2 z-10 p-3 rounded-full bg-black/50 hover:bg-black/70 transition-colors"
           >
             <ChevronLeft className="h-6 w-6 text-white" />
           </button>
         )}
-        {hasNext && (
+        {(nextId !== null || loadingNext) && (
           <button
             onClick={handleNext}
+            disabled={loadingNext}
+            aria-label="Next capture"
             className="absolute right-2 top-1/2 -translate-y-1/2 z-10 p-3 rounded-full bg-black/50 hover:bg-black/70 transition-colors"
           >
-            <ChevronRight className="h-6 w-6 text-white" />
+            {loadingNext
+              ? <Loader2 className="h-6 w-6 animate-spin text-white/60" />
+              : <ChevronRight className="h-6 w-6 text-white" />}
           </button>
         )}
 
         {/* Image */}
-        <div className={`flex-1 flex items-center justify-center p-4 ${showInfo ? 'sm:mr-80' : ''}`}>
+        <ViewerStage
+          captureId={listItem.id}
+          imageWidth={activeVariant.width}
+          onPrev={prevId !== null ? handlePrev : undefined}
+          onNext={nextId !== null ? handleNext : undefined}
+          onClose={onClose}
+          className={showInfo ? 'sm:mr-80' : ''}
+        >
           <ProgressiveImage
             key={activeVariant.id}
             previewUrl={getScreenshotPreviewUrl(activeVariant.id, activeVariant.media_version)}
@@ -523,7 +553,7 @@ export function ScreenshotViewer({
               }));
             }}
           />
-        </div>
+        </ViewerStage>
 
         {/* Share popup */}
         {showSharePanel && (
@@ -669,7 +699,10 @@ export function ScreenshotViewer({
                   key={listItem.id}
                   screenshotId={listItem.id}
                   hasAnnotation={!!listItem.has_annotation}
-                  onAnnotationChanged={(has) => onAnnotationChanged?.(listItem.id, has)}
+                  onAnnotationChanged={(has) => {
+                    patch(listItem.id, { has_annotation: has });
+                    onAnnotationChanged?.(listItem.id, has);
+                  }}
                 />
               </div>
             </div>

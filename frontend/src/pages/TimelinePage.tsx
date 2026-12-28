@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef, type CSSProperties } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import {
   Clock, Calendar, ChevronDown, Loader2, Heart, MessageSquare,
   Filter, BarChart3, ArrowUp,
@@ -7,7 +7,10 @@ import {
 import { EmptyState } from '@/components/shared/EmptyState';
 import { TimelineInsights } from '@/components/timeline/TimelineInsights';
 import { getTimeline, getTimelineInsights } from '@/api/timeline';
-import { getThumbnailUrl } from '@/api/screenshots';
+import { ScreenshotViewer } from '@/components/screenshots/ScreenshotViewer';
+import { getCaptureOrder, getThumbnailUrl, type DeleteResult } from '@/api/screenshots';
+import { neighbourOf, useCaptureOrder } from '@/hooks/useCaptureOrder';
+import { useCaptureParam } from '@/hooks/useCaptureParam';
 import { listGames } from '@/api/games';
 import { formatSessionLength, isHexColor } from '@/lib/formatters';
 import type {
@@ -15,6 +18,8 @@ import type {
 } from '@/api/timeline';
 
 const STATS_KEY = 'gamevault.timeline.showStats';
+const PAGE_DAYS = 20;
+const NO_CAPTURES: never[] = [];
 
 function readShowStats(): boolean {
   try {
@@ -25,7 +30,7 @@ function readShowStats(): boolean {
 }
 
 export function TimelinePage() {
-  const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
 
   // State
@@ -42,6 +47,12 @@ export function TimelinePage() {
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [totalDays, setTotalDays] = useState(0);
+
+  // The viewer opens on top of the Timeline and steps through that capture's game.
+  const { captureId, open: openCapture, show: showCapture, close: closeViewer } = useCaptureParam();
+  const { order, replace: replaceInOrder } = useCaptureOrder(captureId, 'date_desc', getCaptureOrder);
+  const changedInViewer = useRef(false);
+  const [insightsVersion, setInsightsVersion] = useState(0);
 
   // Filters
   const [gameId, setGameId] = useState<number | null>(
@@ -74,7 +85,7 @@ export function TimelinePage() {
     return () => {
       cancelled = true;
     };
-  }, [year, gameId]);
+  }, [year, gameId, insightsVersion]);
 
   const toggleStats = () => {
     setShowStats((current) => {
@@ -102,7 +113,7 @@ export function TimelinePage() {
         game_id: gameId || undefined,
         end_date: jumpDate || undefined,
         page: pageNum,
-        limit: 20,
+        limit: PAGE_DAYS,
       });
       if (version !== requestVersion.current) return;
 
@@ -128,20 +139,63 @@ export function TimelinePage() {
     loadTimeline(1);
   }, [loadTimeline]);
 
-  // Update URL params
+  // Keep the filters in the address, next to the open capture.
   useEffect(() => {
-    const params = new URLSearchParams();
+    const params = new URLSearchParams(searchParams);
     if (gameId) params.set('game_id', String(gameId));
+    else params.delete('game_id');
     if (jumpDate) params.set('date', jumpDate);
-    setSearchParams(params, { replace: true });
-  }, [gameId, jumpDate, setSearchParams]);
+    else params.delete('date');
+    if (params.toString() !== searchParams.toString()) {
+      setSearchParams(params, { replace: true, state: location.state });
+    }
+  }, [gameId, jumpDate, location.state, searchParams, setSearchParams]);
+
+  // After deleting or marking captures in the viewer, read the days on screen
+  // again. They stay in place meanwhile, so the scroll position does too.
+  const refreshDays = useCallback(async () => {
+    const version = requestVersion.current;
+    try {
+      const pages = await Promise.all(Array.from({ length: page }, (_, index) => getTimeline({
+        game_id: gameId || undefined,
+        end_date: jumpDate || undefined,
+        page: index + 1,
+        limit: PAGE_DAYS,
+      })));
+      if (version !== requestVersion.current) return;
+      const last = pages[pages.length - 1];
+      setDays(pages.flatMap((result) => result.days));
+      setHasMore(last.has_more);
+      setTotalDays(last.total_days);
+    } catch {
+      // The old days stay; the next visit reads them again.
+    }
+    setInsightsVersion((value) => value + 1);
+  }, [gameId, jumpDate, page]);
+
+  useEffect(() => {
+    if (captureId !== null || !changedInViewer.current) return;
+    changedInViewer.current = false;
+    void refreshDays();
+  }, [captureId, refreshDays]);
+
+  const markChanged = useCallback(() => {
+    changedInViewer.current = true;
+  }, []);
+
+  const handleViewerDeleted = (id: number, result: DeleteResult) => {
+    markChanged();
+    const remaining = result.deleted_captures === 0 ? result.remaining_id ?? id : null;
+    const nextId = remaining ?? neighbourOf(order?.ids ?? [], id);
+    replaceInOrder(id, remaining);
+    if (nextId === null) closeViewer();
+    else if (nextId !== id) showCapture(nextId);
+  };
 
   const jumpTo = (date: string | null) => {
     setJumpDate(date);
     document.querySelector('main')?.scrollTo({ top: 0, behavior: 'smooth' });
   };
-
-  const openCapture = (capture: TimelineScreenshot) => navigate(`/games/${capture.game_id}`);
 
   const handleLoadMore = () => {
     if (!loadingMore && hasMore) {
@@ -293,7 +347,7 @@ export function TimelinePage() {
           insights={insights}
           selectedDate={jumpDate}
           onJump={jumpTo}
-          onOpenCapture={openCapture}
+          onOpenCapture={(capture) => openCapture(capture.id)}
         />
       )}
 
@@ -341,7 +395,7 @@ export function TimelinePage() {
               key={day.date}
               day={day}
               formatDate={formatDate}
-              onScreenshotClick={openCapture}
+              onScreenshotClick={(capture) => openCapture(capture.id)}
             />
           ))}
 
@@ -363,6 +417,21 @@ export function TimelinePage() {
             </div>
           )}
         </div>
+      )}
+
+      {captureId !== null && (
+        <ScreenshotViewer
+          captureId={captureId}
+          order={order?.ids ?? NO_CAPTURES}
+          items={NO_CAPTURES}
+          game={order && { id: order.game_id, name: order.game_name }}
+          onClose={closeViewer}
+          onNavigate={showCapture}
+          onFavoriteToggle={markChanged}
+          onAnnotationChanged={markChanged}
+          onGroupingChanged={() => { markChanged(); closeViewer(); }}
+          onDeleted={handleViewerDeleted}
+        />
       )}
     </div>
   );
@@ -437,13 +506,12 @@ function TimelineSessionRow({
       <div className="rounded-full bg-accent-primary" aria-hidden />
       <div className="min-w-0 space-y-2">
         <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-[13px] text-text-secondary tabular-nums">
-          <button
-            type="button"
-            onClick={() => captures[0] && onScreenshotClick(captures[0])}
-            className="font-display text-lg font-semibold uppercase tracking-wide text-text-primary hover:text-accent-primary transition-colors"
+          <Link
+            to={`/games/${session.game_id}`}
+            className="font-display text-lg font-semibold uppercase tracking-wide text-text-primary hover:text-accent-primary transition-colors no-underline"
           >
             {session.game_name}
-          </button>
+          </Link>
           <span>
             {single
               ? formatClock(session.started_at)
