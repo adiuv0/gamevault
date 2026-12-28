@@ -156,7 +156,7 @@ All API keys and tuning parameters are available as fields in the Unraid Docker 
 
 ## Updating
 
-`:latest` always points at the newest release, so on Unraid an update is **Force Update** on the container. Before updating across a release with a database migration (1.1.0, 1.2.0 and 1.2.3 have one-way migrations), take a backup:
+`:latest` always points at the newest release, so on Unraid an update is **Force Update** on the container. From 1.5.1 on, the server backs up its database to `/data/backups` before an update changes it, so there is nothing to do first. When updating *from* 1.5.0 or older, you can take that backup yourself:
 
 ```bash
 docker exec gamevault python -m backend.backup create /data/backups
@@ -255,7 +255,7 @@ cd desktop && pip install -r requirements.txt pytest && python -m pytest -q
 cd frontend && npm ci && npm run lint && npm run build && npm run test:e2e
 ```
 
-CI runs all of these on every pull request, along with `pip-audit`, `npm audit` and a Trivy scan of the Docker image.
+CI runs all of these on every pull request. A separate Security workflow runs `pip-audit`, `npm audit` and a Trivy scan of the Docker image, so a new advisory is visible without blocking a release.
 
 ## Documentation
 

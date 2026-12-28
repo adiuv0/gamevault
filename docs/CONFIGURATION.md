@@ -227,6 +227,12 @@ A state bundle deliberately excludes:
 Creation is refused when the database snapshot contains an unfinished browser
 upload. Wait for the upload to finish and retry.
 
+### Automatic backup before an upgrade
+
+When a new version has database migrations to run, the server first writes a state
+bundle to `<data dir>/backups/gamevault-state-before-<version>-<time>` and keeps the
+newest three. Bundles you create yourself are never removed.
+
 ### Complete backup
 
 For a point-in-time copy that includes irreplaceable originals, stop GameVault and

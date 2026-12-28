@@ -14,7 +14,7 @@ from functools import wraps
 import aiosqlite
 
 from backend.config import settings
-from backend.migrations.runner import run_migrations
+from backend.migrations.runner import needs_upgrade, run_migrations
 
 logger = logging.getLogger(__name__)
 
@@ -102,6 +102,21 @@ def atomic(function):
     return wrapped
 
 
+async def _back_up_before_upgrade() -> None:
+    """Keep a copy of the database from before its schema changes.
+
+    A failed backup (a full disk, say) is logged but doesn't stop the server: each
+    migration either finishes or leaves the database as it was.
+    """
+    from backend.services.backup_service import BackupError, create_pre_upgrade_backup
+
+    try:
+        bundle = await asyncio.to_thread(create_pre_upgrade_backup)
+        logger.info("Backed up the database before upgrading it: %s", bundle)
+    except (BackupError, OSError) as error:
+        logger.warning("Could not back up the database before upgrading it: %s", error)
+
+
 async def init_db() -> None:
     global _db, _idle_path
     await close_db()
@@ -109,6 +124,8 @@ async def init_db() -> None:
     _db = await _connect()
     await _db.execute("PRAGMA journal_mode=WAL")
     await _db.commit()
+    if await needs_upgrade(_db):
+        await _back_up_before_upgrade()
     await run_migrations(_db)
     _idle_path = str(settings.db_path)
 

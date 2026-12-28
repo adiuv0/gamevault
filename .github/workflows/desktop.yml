@@ -36,17 +36,6 @@ jobs:
       - run: pip install -r requirements.txt pytest
       - run: python -m pytest -q
 
-  dependency-audit:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-      - run: python -m pip install pip-audit==2.10.1
-      - run: pip-audit --requirement desktop/requirements.txt --strict
-
   windows-build:
     needs: test
     runs-on: windows-latest

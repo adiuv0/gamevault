@@ -15,4 +15,3 @@ async def upgrade(db: aiosqlite.Connection) -> None:
     # first so SQLite doesn't complain about the dangling FK constraint.
     await db.execute("DROP TABLE IF EXISTS screenshot_tags")
     await db.execute("DROP TABLE IF EXISTS tags")
-    await db.commit()

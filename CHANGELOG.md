@@ -7,6 +7,30 @@ and the project loosely follows [Semantic Versioning](https://semver.org/spec/v2
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-28
+
+### Added
+
+- **GameVault backs up its database before upgrading it.** When a new version
+  changes the database, the server first saves a verified copy to
+  `/data/backups` and keeps the newest three. The manual backup command still
+  works, and backups you make yourself are never removed.
+
+### Fixed
+
+- **An interrupted update can no longer break the database.** Each migration now
+  finishes completely or not at all. Before, a container stopped partway through
+  one failed every later start with "table already exists".
+- **The new interface shows up after an update.** The server never told browsers
+  to check for a new page, so they could keep showing the old version for days.
+  Reload once after updating to this release; later updates need nothing.
+- Updated Vite, React Router and cross-spawn for security advisories.
+
+### Changed
+
+- Security advisories are checked in their own workflow, so a new advisory for a
+  package GameVault uses doesn't stop a release from being published.
+
 ## [1.5.0] - 2026-11-26
 
 ### Added

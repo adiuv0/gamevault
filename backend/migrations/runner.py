@@ -36,8 +36,32 @@ MIGRATIONS = [
 ]
 
 
+async def _applied(db: aiosqlite.Connection) -> set[str]:
+    cursor = await db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_migrations'"
+    )
+    if await cursor.fetchone() is None:
+        return set()
+    cursor = await db.execute("SELECT name FROM _migrations")
+    return {row[0] for row in await cursor.fetchall()}
+
+
+async def needs_upgrade(db: aiosqlite.Connection) -> bool:
+    """True for an existing library with migrations left to run (not a new one)."""
+    applied = await _applied(db)
+    return bool(applied) and any(name not in applied for name in MIGRATIONS)
+
+
 async def run_migrations(db: aiosqlite.Connection) -> None:
-    """Run any pending migrations."""
+    """Run any pending migrations, each one completely or not at all.
+
+    Python's sqlite3 opens a transaction only before INSERT/UPDATE/DELETE, so
+    CREATE and ALTER statements used to be saved one by one. A container stopped
+    halfway through a migration then failed every later start with "table already
+    exists". SQLite can roll back schema changes, so each migration and its
+    ``_migrations`` row now share one explicit transaction. Migrations must not
+    commit by themselves.
+    """
     # Create migrations tracking table if it doesn't exist
     await db.execute("""
         CREATE TABLE IF NOT EXISTS _migrations (
@@ -48,20 +72,20 @@ async def run_migrations(db: aiosqlite.Connection) -> None:
     """)
     await db.commit()
 
-    # Get already-applied migrations
-    cursor = await db.execute("SELECT name FROM _migrations")
-    applied = {row[0] for row in await cursor.fetchall()}
-
-    # Run pending migrations
+    applied = await _applied(db)
     for migration_name in MIGRATIONS:
         if migration_name in applied:
             continue
 
         module = importlib.import_module(migration_name)
-        await module.upgrade(db)
-
-        await db.execute(
-            "INSERT INTO _migrations (name) VALUES (?)",
-            (migration_name,),
-        )
-        await db.commit()
+        await db.execute("BEGIN IMMEDIATE")
+        try:
+            await module.upgrade(db)
+            await db.execute(
+                "INSERT INTO _migrations (name) VALUES (?)",
+                (migration_name,),
+            )
+            await db.commit()
+        except BaseException:
+            await db.rollback()
+            raise

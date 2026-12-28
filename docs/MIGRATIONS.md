@@ -23,6 +23,7 @@ rollback procedures. Migrations run automatically when GameVault starts.
 | `1.3.1` | `1.4.0` | Applies `m021` | Automated fixture upgrades the shipped `1.3.1` schema; tests cover the revision triggers through the Timeline statistics cache |
 | `1.4.0` | `1.4.1` | Applies `m022` | Automated fixture upgrades the shipped `1.4.0` schema; tests cover the capture time repair `m022` queues and the regroup behind it |
 | `1.4.1` | `1.5.0` | Applies `m023` | Automated fixture upgrades the shipped `1.4.1` schema; tests cover deletes recording hashes and Sync/imports skipping them |
+| `1.5.0` | `1.5.1` | None | No schema change. From this release on, each migration runs in one transaction and the server backs up the database before running any |
 
 The `1.0.0` migrations add gallery indexes, logical capture groups, duplicate review,
 viewer previews, and durable import/upload jobs to Docker `0.3.1`. They do not rewrite
@@ -98,6 +99,12 @@ back to `1.4.1` needs no restore (Sync would then upload deleted files again).
 docker exec gamevault python -m backend.backup create /data/backups
 docker exec gamevault python -m backend.backup verify /data/backups/<bundle-name>
 ```
+
+   When `1.5.1` or later starts with migrations to run, it does this by itself: the
+   bundle is `/data/backups/gamevault-state-before-<new version>-<time>`, and the newest
+   three are kept. If that backup fails (a full disk, for example) the log says so and
+   the upgrade goes on, because each migration finishes completely or leaves the
+   database as it was. A browser upload that was unfinished is marked failed in the copy.
 
 4. Keep that pre-upgrade backup until the upgraded container has opened the library and
    completed its migrations successfully.
