@@ -244,13 +244,25 @@ async def health():
     return body
 
 
+class ImmutableAssets(StaticFiles):
+    """Vite puts a content hash in every file name, so a file never changes."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
+
+
 def mount_frontend(application: FastAPI, frontend_dist: Path) -> None:
     """Mount the production SPA without exposing files outside its build."""
     from fastapi import HTTPException
     from fastapi.responses import FileResponse
 
     root = frontend_dist.resolve()
-    application.mount("/assets", StaticFiles(directory=root / "assets"), name="assets")
+    application.mount("/assets", ImmutableAssets(directory=root / "assets"), name="assets")
+    # Without this header browsers guess how long a page stays fresh, and can keep
+    # showing the old interface long after an update.
+    revalidate = {"Cache-Control": "no-cache"}
 
     @application.get("/{full_path:path}")
     async def serve_spa(full_path: str):
@@ -260,11 +272,11 @@ def mount_frontend(application: FastAPI, frontend_dist: Path) -> None:
         if not static_path.is_relative_to(root):
             raise HTTPException(404, "Not found")
         if static_path.is_file() and full_path:
-            return FileResponse(static_path)
+            return FileResponse(static_path, headers=revalidate)
         index_path = (root / "index.html").resolve()
         if not index_path.is_relative_to(root):
             raise HTTPException(404, "Not found")
-        return FileResponse(index_path)
+        return FileResponse(index_path, headers=revalidate)
 
 
 frontend_dist = Path(__file__).parent.parent / "frontend" / "dist"

@@ -4,9 +4,11 @@ on:
   push:
     branches: [main]
   pull_request:
-  schedule:
-    - cron: "17 9 * * 1"
   workflow_dispatch:
+
+# A passing run on main publishes the Docker image (docker-publish.yml), so only
+# checks of GameVault's own code belong here. Security advisories for packages it
+# uses are in security.yml: a new one must not hold back an unrelated fix.
 
 permissions:
   contents: read
@@ -28,17 +30,6 @@ jobs:
       - run: python tests/test_phase4_steam_import.py
       - run: python tests/test_phase5_metadata_timeline.py
 
-  python-dependency-audit:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-          cache: pip
-      - run: python -m pip install pip-audit==2.10.1
-      - run: pip-audit --requirement requirements.txt --strict
-
   frontend:
     runs-on: ubuntu-latest
     defaults:
@@ -52,7 +43,6 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci --no-audit --no-fund
-      - run: npm audit --audit-level=high
       - run: npm run lint
       - run: npm run build
       - run: npx playwright install --with-deps chromium
@@ -63,14 +53,3 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: docker build --tag gamevault:ci .
-      - name: Scan image for fixable high and critical vulnerabilities
-        # v0.36.0 is pinned to its immutable release commit.
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
-        with:
-          image-ref: gamevault:ci
-          version: v0.70.0
-          format: table
-          exit-code: "1"
-          ignore-unfixed: true
-          vuln-type: os,library
-          severity: HIGH,CRITICAL

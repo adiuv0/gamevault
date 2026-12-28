@@ -551,8 +551,11 @@ Test files, roughly by area:
 
 `pytest -q` runs about 400 tests. The desktop app has its own suite in
 `desktop/tests`, and the frontend has Playwright tests in `frontend/e2e`.
-CI ([`ci.yml`](../.github/workflows/ci.yml)) runs all of them plus
-`pip-audit`, `npm audit`, lint, and a Trivy scan of the built image.
+CI ([`ci.yml`](../.github/workflows/ci.yml)) runs all of them plus lint and
+an image build; a passing run on `main` publishes the Docker image.
+[`security.yml`](../.github/workflows/security.yml) runs `pip-audit`,
+`npm audit` and a Trivy scan separately, so a new advisory for a dependency
+is reported without blocking a release.
 
 ---
 

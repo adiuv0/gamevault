@@ -49,4 +49,3 @@ async def upgrade(db: aiosqlite.Connection) -> None:
         """CREATE INDEX idx_upload_jobs_status_created
            ON upload_jobs(status, created_at, task_id)"""
     )
-    await db.commit()

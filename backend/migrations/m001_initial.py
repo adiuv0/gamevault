@@ -190,5 +190,3 @@ async def upgrade(db: aiosqlite.Connection) -> None:
             VALUES (new.rowid, new.game_name, new.filename, new.steam_description, new.annotation_content);
         END
     """)
-
-    await db.commit()

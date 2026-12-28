@@ -21,4 +21,3 @@ async def upgrade(db: aiosqlite.Connection) -> None:
             created_at              TEXT NOT NULL DEFAULT (datetime('now'))
         )
     """)
-    await db.commit()

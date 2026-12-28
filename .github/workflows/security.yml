@@ -1,0 +1,66 @@
+name: Security
+
+# Known vulnerabilities in the packages and base image GameVault uses. Separate
+# from CI so a new advisory is visible here without blocking a release.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 9 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        requirements: [requirements.txt, desktop/requirements.txt]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install pip-audit==2.10.1
+      # CVE-2026-137940: a crash in Pillow's ImageMath, which GameVault never uses.
+      # The fix is in Pillow 13.1.0; drop the exception when moving to it.
+      - run: >-
+          pip-audit --requirement ${{ matrix.requirements }} --strict
+          --ignore-vuln CVE-2026-137940
+
+  npm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - run: npm audit --audit-level=high
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - run: docker build --tag gamevault:ci .
+      - name: Scan image for fixable high and critical vulnerabilities
+        # v0.36.0 is pinned to its immutable release commit.
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: gamevault:ci
+          version: v0.70.0
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: HIGH,CRITICAL

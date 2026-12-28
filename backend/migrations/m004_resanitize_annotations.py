@@ -23,4 +23,3 @@ async def upgrade(db: aiosqlite.Connection) -> None:
             "UPDATE annotations SET content_html = ? WHERE id = ?",
             (new_html, ann_id),
         )
-    await db.commit()

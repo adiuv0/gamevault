@@ -24,6 +24,9 @@ DATABASE_FILENAME = "gamevault.db"
 MANIFEST_FILENAME = "manifest.json"
 SECRET_FILENAME = ".secret_key"
 _BUNDLE_NAME_PATTERN = re.compile(r"^gamevault-state-[A-Za-z0-9._-]+$")
+# Automatic backups get their own name, so pruning never touches one a person made.
+PRE_UPGRADE_PREFIX = "gamevault-state-before-"
+PRE_UPGRADE_KEEP = 3
 _REQUIRED_TABLES = {"_migrations", "app_settings", "games", "screenshots"}
 
 
@@ -46,12 +49,16 @@ def create_state_backup(
     secret_key: str | None = None,
     bundle_name: str | None = None,
     created_at: datetime | None = None,
+    close_active_uploads: bool = False,
 ) -> Path:
     """Create and atomically publish a verified database-and-key bundle.
 
     The SQLite online backup API captures committed WAL contents without
     checkpointing or modifying the source database. Original screenshots,
     generated previews, and active upload bodies are intentionally excluded.
+
+    An unfinished browser upload normally stops the backup, because its files are
+    not in the bundle. ``close_active_uploads`` marks it failed in the copy instead.
     """
     source = (source_db or settings.db_path).resolve()
     if not source.is_file():
@@ -73,6 +80,8 @@ def create_state_backup(
     try:
         database_path = partial_path / DATABASE_FILENAME
         _online_database_backup(source, database_path)
+        if close_active_uploads:
+            _close_active_uploads(database_path)
         database_info = _inspect_database(database_path)
         if database_info["active_upload_jobs"]:
             raise BackupError(
@@ -122,6 +131,25 @@ def create_state_backup(
     except Exception as error:
         shutil.rmtree(partial_path, ignore_errors=True)
         raise BackupError(f"Could not create GameVault state backup: {error}") from error
+
+
+def create_pre_upgrade_backup() -> Path:
+    """Back up the database before migrations run, keeping the newest few."""
+    root = settings.data_dir / "backups"
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    bundle = create_state_backup(
+        root,
+        bundle_name=f"{PRE_UPGRADE_PREFIX}{APP_VERSION}-{stamp}",
+        close_active_uploads=True,
+    )
+    older = sorted(
+        (path for path in root.glob(f"{PRE_UPGRADE_PREFIX}*") if path.is_dir() and path != bundle),
+        key=lambda path: path.stat().st_mtime,
+        reverse=True,
+    )
+    for path in older[PRE_UPGRADE_KEEP - 1:]:
+        shutil.rmtree(path, ignore_errors=True)
+    return bundle
 
 
 def verify_state_backup(bundle_path: Path) -> BackupVerification:
@@ -181,6 +209,20 @@ def _online_database_backup(source_path: Path, destination_path: Path) -> None:
             destination.execute("PRAGMA journal_mode=DELETE")
             destination.commit()
     _restrict_file(destination_path)
+
+
+def _close_active_uploads(database_path: Path) -> None:
+    with closing(sqlite3.connect(database_path)) as db:
+        has_jobs = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'upload_jobs'"
+        ).fetchone()
+        if has_jobs:
+            db.execute(
+                """UPDATE upload_jobs SET status = 'failed',
+                       error_message = 'Unfinished when this backup was made'
+                   WHERE status IN ('pending', 'running')"""
+            )
+            db.commit()
 
 
 def _inspect_database(database_path: Path) -> dict[str, Any]:
