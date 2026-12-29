@@ -91,13 +91,13 @@ Settings page and the `PUT /api/settings/preferences` /
 | Key | Type | Range / Values | Default | Notes |
 |---|---|---|---|---|
 | `specialk_path` | string | any path | `""` | Pre-fills the Special K Import page. Server-side path. |
-| `tone_map_algorithm` | enum | `reinhard` \| `aces` \| `clip` | `reinhard` | Used when generating SDR thumbnails for HDR sources. |
+| `tone_map_algorithm` | enum | `natural` \| `aces` \| `reinhard` \| `clip` | `natural` | How HDR captures are converted to the SDR pictures the gallery shows. |
 | `tone_map_exposure` | float | `0.05` – `8.0` | `1.0` | Multiplier applied before tone-mapping. |
 
 Tone-map settings are read by [`image_processor.py`](../backend/services/image_processor.py)
 from an in-memory cache that is invalidated when preferences change. Changes take
-effect on the next display derivative generated; existing thumbnails and previews
-are not regenerated automatically.
+effect on the next picture generated; see [Tone Mapping in Practice](#tone-mapping-in-practice)
+for the captures already in the library.
 
 ### API Keys (set via `PUT /api/settings/api-keys`)
 
@@ -135,28 +135,43 @@ structured `slow_operation` warnings.
 
 ## Tone Mapping in Practice
 
-Setting `tone_map_algorithm` and `tone_map_exposure` only affects future
-thumbnail generation. To regenerate existing thumbnails after changing
-these settings, you currently need to:
+`tone_map_algorithm` and `tone_map_exposure` apply to every HDR capture added from
+then on. To give the captures already in the library the same look, press
+**Settings > Special K & HDR > Convert again** (`POST /api/settings/hdr/redo`).
 
-1. Note the IDs of the screenshots you want to regenerate
-2. Download the originals, then delete the entries and empty the Trash (a copy
-   still in the Trash comes back with its old thumbnails)
-3. Re-import or re-upload the originals
-
-A bulk-regeneration endpoint is not implemented (yet). If you want one,
-file an issue.
+- It makes the thumbnails, previews and full-size renders of every HDR file again
+  from the original. The originals don't change.
+- A 4K capture takes a second or two, so thousands of them take hours. One file is
+  converted at a time, and you can keep using GameVault meanwhile.
+- The run continues after a restart. **Stop** pauses it; **Continue converting**
+  picks it up at the same file.
+- Saving a different look during a run starts it from the beginning, so the library
+  never ends up with two looks.
+- Captures in the Trash are not converted. If you restore some later, they have the
+  look from before; press the button again to convert them.
 
 ### Algorithm reference
 
 | Algorithm | Formula | Behavior |
 |---|---|---|
-| `reinhard` | `x / (1 + x)` | Soft rolloff. `0 → 0`, `1 → 0.5`, `∞ → 1`. The default. |
-| `aces` | Narkowicz approximation | Filmic curve, slightly more contrast and saturation. |
-| `clip` | `min(x, 1.0)` | Hard clip. Fastest, blows highlights. |
+| `natural` | Straight up to 60% of white, then a shoulder up to the picture's own brightest value | Shadows and midtones keep their contrast and colours keep their hue, like on an HDR screen. The default. |
+| `aces` | Narkowicz approximation | Filmic curve, more contrast and saturation. |
+| `reinhard` | `x / (1 + x)` | Lifts shadows and flattens highlights. `0 → 0`, `1 → 0.5`, `∞ → 1`. The default before `1.8.0`. |
+| `clip` | `min(x, 1.0)` | Everything above 80 nits becomes white. |
 
-After tone-mapping, the linear-ish output is encoded with the sRGB OETF
-(industry-standard for SDR displays).
+In the last three, `x` is linear light with 1.0 at 80 nits (scRGB). `natural` picks
+the brightness that becomes white from the picture: 203 nits is the reference, moved
+toward the brightness that 99% of the pixels stay below, between 100 and 320 nits.
+Exposure multiplies the light before any of the curves. The result is stored with the
+sRGB transfer function.
+
+### How PNG files are read
+
+A PNG counts as HDR when it says that its values are PQ or HLG, through a `cICP`
+chunk, a colour profile, or HDR10 metadata next to BT.2020 colours. Special K's HDR
+PNGs do. Every other 16-bit PNG is an SDR picture: it is reduced to 8 bits without
+tone mapping. Before `1.8.0`, all 16-bit PNGs were treated as linear HDR light, which
+made them pale and flat.
 
 ---
 

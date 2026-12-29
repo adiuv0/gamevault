@@ -6,11 +6,13 @@ from pydantic import BaseModel, Field
 from backend.auth import require_auth
 from backend.config import settings
 from backend.database import get_db
-from backend.services import preview_service
+from backend.services import hdr_redo_service, preview_service
 from backend.services.storage_stats import get_storage_sizes
 from backend.services.filesystem import (
     format_file_size,
 )
+from backend.services.hdr_processor import DEFAULT_TONE_MAP, TONE_MAP_ALGORITHMS
+from backend.services.image_processor import invalidate_tone_map_cache
 from backend.services.performance_diagnostics import get_snapshot, reset_snapshot
 from backend.services.thumbnail_cache_service import migrate_legacy_thumbnails
 
@@ -30,9 +32,6 @@ _PREFERENCE_KEYS = {
     "tone_map_algorithm",
     "tone_map_exposure",
 }
-
-_VALID_TONE_MAP_ALGORITHMS = {"reinhard", "aces", "clip"}
-
 
 
 async def get_effective_key(key_name: str) -> str:
@@ -57,6 +56,16 @@ async def _read_preference(key_name: str, default: str = "") -> str:
     if row and row[0]:
         return row[0]
     return default
+
+
+async def _tone_map_look() -> tuple[str, float]:
+    """The saved tone-map algorithm and exposure."""
+    algorithm = await _read_preference("tone_map_algorithm", DEFAULT_TONE_MAP)
+    try:
+        exposure = float(await _read_preference("tone_map_exposure", "1.0"))
+    except ValueError:
+        exposure = 1.0
+    return algorithm, exposure
 
 
 @router.get("")
@@ -94,12 +103,7 @@ async def get_settings():
 
     # User preferences
     specialk_path = await _read_preference("specialk_path", "")
-    tone_map_algorithm = await _read_preference("tone_map_algorithm", "reinhard")
-    tone_map_exposure_raw = await _read_preference("tone_map_exposure", "1.0")
-    try:
-        tone_map_exposure = float(tone_map_exposure_raw)
-    except ValueError:
-        tone_map_exposure = 1.0
+    tone_map_algorithm, tone_map_exposure = await _tone_map_look()
 
     return {
         "base_url": settings.base_url,
@@ -187,10 +191,10 @@ async def save_preferences(body: PreferenceUpdate):
         updates.append(("specialk_path", body.specialk_path.strip()))
 
     if body.tone_map_algorithm is not None:
-        if body.tone_map_algorithm not in _VALID_TONE_MAP_ALGORITHMS:
+        if body.tone_map_algorithm not in TONE_MAP_ALGORITHMS:
             raise HTTPException(
                 status_code=400,
-                detail=f"tone_map_algorithm must be one of {sorted(_VALID_TONE_MAP_ALGORITHMS)}",
+                detail=f"tone_map_algorithm must be one of {sorted(TONE_MAP_ALGORITHMS)}",
             )
         updates.append(("tone_map_algorithm", body.tone_map_algorithm))
 
@@ -201,7 +205,7 @@ async def save_preferences(body: PreferenceUpdate):
         raise HTTPException(status_code=400, detail="No fields to update")
 
     db = await get_db()
-    tone_map_changed = False
+    look_before = await _tone_map_look()
     for key, value in updates:
         if value == "":
             await db.execute("DELETE FROM app_settings WHERE key = ?", (key,))
@@ -211,16 +215,13 @@ async def save_preferences(body: PreferenceUpdate):
                    ON CONFLICT(key) DO UPDATE SET value = excluded.value""",
                 (key, value),
             )
-        if key in ("tone_map_algorithm", "tone_map_exposure"):
-            tone_map_changed = True
     await db.commit()
 
-    # Invalidate the in-memory tone-map cache so the very next thumbnail
-    # generated picks up the new algorithm/exposure. Cheap (just clears a
-    # module-level dict), cleaner than waiting for process restart.
-    if tone_map_changed:
-        from backend.services.image_processor import invalidate_tone_map_cache
+    # The Settings form sends every field, so compare instead of trusting the keys.
+    if await _tone_map_look() != look_before:
+        # The next thumbnail reads the new values, and a running redo begins again.
         invalidate_tone_map_cache()
+        await hdr_redo_service.look_changed()
 
     return {"message": "Preferences saved"}
 
@@ -261,3 +262,21 @@ async def start_preview_backfill(background_tasks: BackgroundTasks):
     job = await preview_service.start_backfill_job()
     background_tasks.add_task(preview_service.run_backfill_job, job["id"])
     return job
+
+
+@router.get("/hdr/redo")
+async def get_hdr_redo():
+    """How many HDR files the library has, and the state of the last redo."""
+    return await hdr_redo_service.get_status()
+
+
+@router.post("/hdr/redo")
+async def start_hdr_redo():
+    """Convert every HDR file again with the saved settings, or continue a stopped run."""
+    return await hdr_redo_service.start()
+
+
+@router.delete("/hdr/redo")
+async def stop_hdr_redo():
+    """Stop the redo after the file it is working on."""
+    return await hdr_redo_service.stop()

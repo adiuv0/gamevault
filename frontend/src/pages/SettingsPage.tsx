@@ -47,6 +47,7 @@ import { Save, Trash2, Sparkles } from 'lucide-react';
 import { createDeviceToken, listDevices, revokeDevice, SYNC_APP_DOWNLOADS } from '@/api/devices';
 import type { SyncDevice } from '@/api/devices';
 import { timeAgo } from '@/lib/formatters';
+import { HdrRedo } from '@/components/settings/HdrRedo';
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner';
 
 export function SettingsPage() {
@@ -83,7 +84,6 @@ export function SettingsPage() {
 
   const loadSettings = async () => {
     try {
-      setLoading(true);
       const data = await getSettings();
       setSettings(data);
     } catch (err) {
@@ -694,10 +694,8 @@ function SpecialKSection({
       </div>
       <p className="text-sm text-text-secondary mb-4">
         Configure the path Special K writes screenshots to, and how HDR captures
-        (.jxr / 16-bit .png) are tone-mapped to SDR for the gallery view. The
-        original file is always preserved on disk for download. Tone-map changes
-        apply to screenshots imported from now on; ones already in the library
-        keep the look they were imported with.
+        (.jxr / HDR .png) are converted to SDR for the gallery view. The original
+        file is always preserved on disk for download.
       </p>
 
       <div className="space-y-4">
@@ -720,22 +718,24 @@ function SpecialKSection({
 
         <div>
           <label className="block text-sm font-medium text-text-secondary mb-1">
-            HDR tone-map algorithm
+            HDR look
           </label>
           <select
+            aria-label="HDR look"
             value={algorithm}
             onChange={(e) => setAlgorithm(e.target.value as ToneMapAlgorithm)}
             className="w-full px-3 py-2 bg-bg-primary border border-border rounded-md text-sm text-text-primary focus:outline-none focus:border-accent-primary"
           >
-            <option value="reinhard">Reinhard (soft rolloff, default)</option>
-            <option value="aces">ACES filmic (cinematic)</option>
-            <option value="clip">Hard clip (fastest, blows highlights)</option>
+            <option value="natural">Natural (recommended)</option>
+            <option value="aces">ACES filmic (more contrast)</option>
+            <option value="reinhard">Reinhard (flat and bright)</option>
+            <option value="clip">Hard clip (loses highlights)</option>
           </select>
         </div>
 
         <div>
           <label className="flex items-center justify-between text-sm font-medium text-text-secondary mb-1">
-            <span>Tone-map exposure</span>
+            <span>HDR exposure</span>
             <span className="font-mono text-text-primary">{exposure.toFixed(2)}</span>
           </label>
           <input
@@ -771,6 +771,8 @@ function SpecialKSection({
             </span>
           )}
         </div>
+
+        <HdrRedo unsaved={dirty} />
       </div>
     </section>
   );

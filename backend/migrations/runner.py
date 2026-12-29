@@ -34,6 +34,7 @@ MIGRATIONS = [
     "backend.migrations.m022_embedded_capture_times",
     "backend.migrations.m023_deleted_screenshots",
     "backend.migrations.m024_trash",
+    "backend.migrations.m025_natural_tone_map",
 ]
 
 

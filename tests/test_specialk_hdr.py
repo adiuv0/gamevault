@@ -94,12 +94,12 @@ class TestHdrProcessor:
         # Higher exposure brightens
         assert high[0, 0, 0] > low[0, 0, 0]
 
-    def test_unknown_algorithm_falls_back_to_reinhard(self):
+    def test_unknown_algorithm_falls_back_to_the_default(self):
         from backend.services.hdr_processor import tone_map
 
         rgb = np.array([[[1.0, 1.0, 1.0]]], dtype=np.float32)
         out = tone_map(rgb, algorithm="bogus", exposure=1.0)  # type: ignore[arg-type]
-        assert out[0, 0, 0] == pytest.approx(0.5)  # reinhard at x=1
+        np.testing.assert_array_equal(out, tone_map(rgb, algorithm="natural", exposure=1.0))
 
     def test_to_8bit_srgb_round_trip(self):
         from backend.services.hdr_processor import to_8bit_srgb

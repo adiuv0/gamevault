@@ -23,6 +23,7 @@ from starlette.datastructures import MutableHeaders
 
 from backend.config import DEFAULT_SECRET_SENTINEL, settings
 from backend.database import close_db, database_session, init_db
+from backend.services import hdr_redo_service
 from backend.services.duplicate_service import resume_scan_job, stop_scan_job
 from backend.services.embedded_capture_times import (
     resume_repair_job as resume_embedded_times_job,
@@ -172,6 +173,7 @@ async def lifespan(app: FastAPI):
     await resume_embedded_times_job(then=resume_scan_job)
     await resume_repair_job()
     await start_accent_backfill()
+    await hdr_redo_service.resume()
     trash_emptier = asyncio.create_task(keep_emptying())
 
     if settings.disable_auth:
@@ -190,6 +192,7 @@ async def lifespan(app: FastAPI):
         await stop_scan_job()
         await stop_repair_job()
         await stop_accent_backfill()
+        await hdr_redo_service.shut_down()
         trash_emptier.cancel()
         await asyncio.gather(trash_emptier, return_exceptions=True)
         await close_db()

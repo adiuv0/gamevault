@@ -1,7 +1,7 @@
 """Image processing: thumbnails, EXIF extraction, hashing.
 
-HDR-aware: JPEG XR (.jxr) and 16-bit-per-channel PNGs are detected and
-routed through ``hdr_processor`` for tone-mapped SDR thumbnails. The
+HDR-aware: JPEG XR (.jxr), HDR PNGs and other 16-bit PNGs are detected and
+routed through ``hdr_processor`` for correct SDR thumbnails. The
 original file is always preserved on disk for download.
 """
 
@@ -277,7 +277,7 @@ def _load_tone_map_settings() -> dict[str, str | float]:
     """Read tone-map settings directly from sqlite. Used on cache miss."""
     import sqlite3
 
-    algorithm: str = "reinhard"
+    algorithm: str = hdr_processor.DEFAULT_TONE_MAP
     exposure: float = 1.0
     try:
         conn = sqlite3.connect(str(settings.db_path))
@@ -287,7 +287,7 @@ def _load_tone_map_settings() -> dict[str, str | float]:
                 "WHERE key IN ('tone_map_algorithm', 'tone_map_exposure')"
             )
             for key, value in cur.fetchall():
-                if key == "tone_map_algorithm" and value in ("reinhard", "aces", "clip"):
+                if key == "tone_map_algorithm" and value in hdr_processor.TONE_MAP_ALGORITHMS:
                     algorithm = value
                 elif key == "tone_map_exposure":
                     try:
@@ -332,7 +332,7 @@ def _open_for_thumbnail(source_path: Path, min_width: int | None = None) -> Imag
     scale that is still at least that wide: a 4K Steam JPEG needed for a 1920px
     preview decodes at half size, roughly a quarter of the work.
     """
-    if hdr_processor.is_hdr_source(source_path):
+    if hdr_processor.needs_hdr_decoder(source_path):
         algo, exposure = _get_tone_map_settings()
         try:
             return hdr_processor.render_sdr_pil(source_path, algorithm=algo, exposure=exposure)

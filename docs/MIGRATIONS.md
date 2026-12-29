@@ -26,6 +26,7 @@ rollback procedures. Migrations run automatically when GameVault starts.
 | `1.5.0` | `1.5.1` | None | No schema change. From this release on, each migration runs in one transaction and the server backs up the database before running any |
 | `1.5.1` | `1.6.0` | None | No schema change |
 | `1.6.0` | `1.7.0` | Applies `m024` | Automated fixture upgrades the shipped `1.6.0` schema; tests cover deleting, restoring, adding a deleted game again and emptying the trash |
+| `1.7.0` | `1.8.0` | Applies `m025` | Automated fixture upgrades the shipped `1.7.0` schema; tests cover which saved tone-map settings `m025` drops and the conversion of existing captures |
 
 The `1.0.0` migrations add gallery indexes, logical capture groups, duplicate review,
 viewer previews, and durable import/upload jobs to Docker `0.3.1`. They do not rewrite
@@ -93,6 +94,10 @@ back to `1.4.1` needs no restore (Sync would then upload deleted files again).
 `deleted_screenshots.steam_screenshot_id`. It changes no existing data, and older
 releases ignore all three, so rolling back to `1.6.0` needs no restore. Whatever is
 in the trash then waits, files included, until you update again.
+
+`m025` changes no schema. It removes the saved HDR setting `reinhard` at exposure 1.0,
+the old default that the Settings form stored along with the Special K folder, so the
+new default applies. Other choices stay. Rolling back to `1.7.0` needs no restore.
 
 ## Before Upgrading
 

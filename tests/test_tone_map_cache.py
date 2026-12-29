@@ -114,7 +114,7 @@ class TestToneMapCache:
         db_path = tmp_path / "test.db"
         conn = sqlite3.connect(str(db_path))
         conn.execute("CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-        # Garbage algorithm — must NOT propagate; defaults to reinhard
+        # Garbage algorithm — must NOT propagate; defaults to natural
         conn.execute(
             "INSERT INTO app_settings VALUES ('tone_map_algorithm', 'evil-algo')"
         )
@@ -124,7 +124,7 @@ class TestToneMapCache:
         monkeypatch.setattr(app_settings, "db_path", db_path)
 
         out = image_processor._load_tone_map_settings()
-        assert out["algorithm"] == "reinhard"
+        assert out["algorithm"] == "natural"
 
     def test_load_handles_missing_db_gracefully(self, monkeypatch, tmp_path):
         from backend.config import settings as app_settings
@@ -135,5 +135,5 @@ class TestToneMapCache:
 
         out = image_processor._load_tone_map_settings()
         # Defaults preserved, no exception
-        assert out["algorithm"] == "reinhard"
+        assert out["algorithm"] == "natural"
         assert out["exposure"] == 1.0

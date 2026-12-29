@@ -109,7 +109,7 @@ Revokes one device. Its next request gets 401 and the app asks to sign in again.
 
 ### `GET /api/health` — *public*
 
-Returns `{ "status": "ok", "version": "1.7.0" }`, plus `instance`, a random id
+Returns `{ "status": "ok", "version": "1.8.0" }`, plus `instance`, a random id
 created once per database. GameVault Sync uses it to tell servers apart: the
 same server under another address keeps the app's memory of what it uploaded,
 and a different server at the same address starts fresh. Used by Docker
@@ -726,7 +726,7 @@ preferences + library stats). Secrets are redacted as `has_*` booleans.
   "active_share_count": 4,
   "import_session_count": 12,
   "specialk_path": "/data/specialk",
-  "tone_map_algorithm": "reinhard",
+  "tone_map_algorithm": "natural",
   "tone_map_exposure": 1.0
 }
 ```
@@ -750,12 +750,12 @@ required):
 ```json
 {
   "specialk_path": "/data/specialk",
-  "tone_map_algorithm": "reinhard",
+  "tone_map_algorithm": "natural",
   "tone_map_exposure": 1.0
 }
 ```
 
-`tone_map_algorithm` must be one of `reinhard`, `aces`, `clip`.
+`tone_map_algorithm` must be one of `natural`, `aces`, `reinhard`, `clip`.
 `tone_map_exposure` is bounded `[0.05, 8.0]`.
 
 Setting `specialk_path` to an empty string clears the preference.
@@ -776,6 +776,35 @@ job reports `status`, `total`, `processed`, `errors`, and timestamps.
 Starts a new preview-cache audit or resumes an interrupted one. Existing valid previews
 are checked and skipped; missing previews are rebuilt in the background. Returns the
 durable job record immediately.
+
+### `GET /api/settings/hdr/redo`
+
+How many HDR files the library holds and the state of the last redo:
+
+```json
+{
+  "files": 6500,
+  "state": "running",
+  "processed": 1200,
+  "total": 6500,
+  "errors": 0,
+  "seconds_left": 9800,
+  "finished_at": null
+}
+```
+
+`state` is `idle` (never run), `running`, `stopped`, `failed` or `done`.
+`seconds_left` is `null` until a few files are done.
+
+### `POST /api/settings/hdr/redo`
+
+Makes the thumbnails, previews and full-size renders of every HDR file again with the
+saved tone-map settings, in the background. Continues a stopped or failed run where it
+was. Returns the same object as `GET`.
+
+### `DELETE /api/settings/hdr/redo`
+
+Stops the run after the file it is working on. Returns the same object as `GET`.
 
 ### `GET /api/settings/performance`
 

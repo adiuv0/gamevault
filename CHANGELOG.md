@@ -7,6 +7,31 @@ and the project loosely follows [Semantic Versioning](https://semver.org/spec/v2
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-29
+
+### Added
+
+- **Convert again**, in **Settings > Special K & HDR**, gives the HDR captures
+  already in the library the current look. It works in the background, continues
+  after a restart, and can be stopped and continued.
+
+### Changed
+
+- **HDR captures look like the game did.** The new default, **Natural**, keeps dark
+  scenes dark, keeps the contrast in bright ones, and keeps colours true. The old
+  default, Reinhard, made bright scenes pale and flat; you can still choose it.
+  Captures you already have change only when you press **Convert again**.
+- If your saved setting was Reinhard at exposure 1.0, the old default, it becomes
+  Natural. Any other choice stays.
+
+### Fixed
+
+- **HDR PNGs from Special K** have the right brightness and colours. They were read
+  as if they held another kind of values, which made them grey and flat.
+- **16-bit PNGs that are not HDR** are no longer tone-mapped, which made white
+  grey, or labelled HDR.
+- Saving a setting no longer reloads the Settings page and scrolls it to the top.
+
 ## [1.7.0] - 2026-12-28
 
 ### Added
