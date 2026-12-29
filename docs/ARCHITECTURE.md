@@ -112,7 +112,8 @@ Cross-cutting helpers:
 
 - [`services/filesystem.py`](../backend/services/filesystem.py) — sanitization, directory layout, library size
 - [`services/image_processor.py`](../backend/services/image_processor.py) — Pillow-based hash, EXIF, dimensions, and display-derivative generation. Routes HDR sources through `hdr_processor`.
-- [`services/hdr_processor.py`](../backend/services/hdr_processor.py) — JXR magic detection + decode (lazy `imagecodecs`), 16-bit PNG decode, Reinhard/ACES/clip tone-map, sRGB OETF.
+- [`services/hdr_processor.py`](../backend/services/hdr_processor.py) — JXR magic detection + decode (lazy `imagecodecs`), PNG colour encoding (cICP, ICC, sRGB, gAMA) and 16-bit decode, natural/ACES/Reinhard/clip tone-map, sRGB OETF.
+- [`services/hdr_redo_service.py`](../backend/services/hdr_redo_service.py) — resumable job that converts the HDR files already in the library again.
 - [`services/preview_service.py`](../backend/services/preview_service.py) — durable, resumable preview-cache audits and backfill.
 - [`services/backup_service.py`](../backend/services/backup_service.py) — verified SQLite online backups that include committed WAL state without modifying originals.
 - [`services/performance_diagnostics.py`](../backend/services/performance_diagnostics.py) — bounded runtime timing aggregates and media-stream instrumentation.
@@ -212,10 +213,10 @@ Source (upload / Steam / Special K)
         ▼
 [generate_thumbnails_with_hash]
         │
-        ├─ if HDR source:
+        ├─ if HDR source or 16-bit PNG:
         │     hdr_processor.render_sdr_pil()
         │       → decode_jxr / decode_hdr_png
-        │       → tone_map (algorithm + exposure from app_settings)
+        │       → tone_map, HDR only (algorithm + exposure from app_settings)
         │       → to_8bit_srgb
         │     → resize → JPEG → save to cache widths 300, 800, and 1920
         │
@@ -231,11 +232,12 @@ execution.
 
 #### HDR specifics
 
-- **Detection** — JXR by magic bytes (`II\xbc`); HDR PNG by Pillow mode
-  (`I;16*`) or 16-bit channel data.
+- **Detection** — JXR by magic bytes (`II\xbc`); HDR PNG by its colour chunks
+  (`read_png_encoding`: PQ or HLG). Bit depth says nothing: a 16-bit PNG can be SDR.
 - **Decode** — `imagecodecs.jpegxr_decode` returns a numpy array in the
-  source's native dtype; `decode_jxr` normalizes to float32.
-- **Tone map** — Reinhard / ACES / hard clip (see
+  source's native dtype; `decode_jxr` returns float32 linear scRGB (1.0 = 80 nits).
+  `_png_to_scrgb` does the same for PNGs, BT.2020 and P3 colours included.
+- **Tone map** — natural / ACES / Reinhard / hard clip (see
   [CONFIGURATION.md](CONFIGURATION.md#algorithm-reference)). The
   algorithm and exposure are read from the in-memory settings cache, which is
   invalidated when preferences change.
@@ -547,7 +549,7 @@ Test files, roughly by area:
   timeline), [`test_phase6_share_settings.py`](../tests/test_phase6_share_settings.py)
 - **Steam** — [`test_steam_parsers.py`](../tests/test_steam_parsers.py)
   (HTML fixtures), [`test_steam_capture_times.py`](../tests/test_steam_capture_times.py)
-- **HDR and images** — `test_specialk_hdr.py`, `test_full_render.py`,
+- **HDR and images** — `test_hdr_conversion.py`, `test_specialk_hdr.py`, `test_full_render.py`,
   `test_preview_cache.py`, `test_tone_map_cache.py`
 - **Captures and duplicates** — `test_capture_primary.py`,
   `test_duplicate_review.py`, `test_game_merge.py`
@@ -649,9 +651,6 @@ If you're new to the code, this is the order I'd recommend:
   limiting are in-process. Scaling beyond one process means
   externalizing all three (Redis pub/sub for SSE, persistent storage for
   rate limiting).
-- **No bulk tone-map regeneration.** Preview backfill can audit and rebuild the
-  bounded viewer derivative, but changing tone-map settings does not retroactively
-  rebuild every thumbnail and preview.
 - **No per-screenshot tags.** Earlier schemas had unused `tags` and
   `screenshot_tags` tables; they were dropped in m005. Adding tags later
   means a new migration plus router/service/UI work.

@@ -1,6 +1,6 @@
 import { api } from './client';
 
-export type ToneMapAlgorithm = 'reinhard' | 'aces' | 'clip';
+export type ToneMapAlgorithm = 'natural' | 'reinhard' | 'aces' | 'clip';
 
 export interface AppSettings {
   base_url: string;
@@ -73,6 +73,29 @@ export async function getPreviewBackfill(): Promise<PreviewBackfillJob | null> {
 
 export async function startPreviewBackfill(): Promise<PreviewBackfillJob> {
   return api.post('/settings/preview-cache/backfill');
+}
+
+export interface HdrRedoStatus {
+  /** HDR files in the library now. */
+  files: number;
+  state: 'idle' | 'running' | 'stopped' | 'failed' | 'done';
+  processed: number;
+  total: number;
+  errors: number;
+  seconds_left: number | null;
+  finished_at: string | null;
+}
+
+export async function getHdrRedo(): Promise<HdrRedoStatus> {
+  return api.get('/settings/hdr/redo');
+}
+
+export async function startHdrRedo(): Promise<HdrRedoStatus> {
+  return api.post('/settings/hdr/redo');
+}
+
+export async function stopHdrRedo(): Promise<HdrRedoStatus> {
+  return api.delete('/settings/hdr/redo');
 }
 
 export interface PerformanceMetric {
