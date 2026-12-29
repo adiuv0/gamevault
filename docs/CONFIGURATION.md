@@ -60,7 +60,7 @@ take precedence over env vars.
 | Variable | Default | Notes |
 |---|---|---|
 | `GAMEVAULT_IMPORT_RATE_LIMIT_MS` | `1000` | Delay between Steam HTML requests during import. Lower = faster but may hit Steam's rate limiter. |
-| `GAMEVAULT_IMPORT_CONCURRENCY` | `2` | Screenshots processed at once per Steam or Special K game (1-16). Each slot decodes one image, so raise it on hosts with spare cores and RAM; large JXR files need roughly 200 MB each while decoding. |
+| `GAMEVAULT_IMPORT_CONCURRENCY` | `2` | Screenshots processed at once per Steam or Special K game (1-16). Each slot decodes one image, so raise it on hosts with spare cores and RAM; large JXR files need roughly 450 MB each while decoding. |
 | `GAMEVAULT_MAX_UPLOAD_SIZE_MB` | `512` | Per-file upload limit in MiB, enforced during multipart parsing. |
 | `GAMEVAULT_MAX_UPLOAD_BATCH_SIZE_MB` | `8192` | Total multipart request limit in MiB, including form overhead. |
 | `GAMEVAULT_MAX_UPLOAD_FILES` | `200` | Maximum files per multipart request. |
@@ -164,6 +164,15 @@ the brightness that becomes white from the picture: 203 nits is the reference, m
 toward the brightness that 99% of the pixels stay below, between 100 and 320 nits.
 Exposure multiplies the light before any of the curves. The result is stored with the
 sRGB transfer function.
+
+### HDR in the viewer
+
+With `natural`, the full-size JPEG of a JXR is an Ultra HDR file: the ordinary sRGB
+picture plus a half-size gain map (ISO 21496-1) that says how much brighter each part
+gets on an HDR screen, in Display P3 colours. White is the same in both versions, so they differ only above 60% of
+white, and highlights go up to 8 times white. The other algorithms, and pictures with
+nothing brighter than white, give an SDR JPEG. The gain map adds about 0.6 MB to a 4K
+capture.
 
 ### How PNG files are read
 

@@ -8,14 +8,17 @@ HDR captures arrive as either:
 A 16-bit PNG can also be an ordinary SDR picture, so its colour chunks decide how
 it is read, never its bit depth. Every decoder here returns linear scRGB.
 
-The gallery shows SDR JPEGs made by tone-mapping. The original file is preserved
-on disk so the user can download the true HDR asset.
+The gallery shows SDR JPEGs made by tone-mapping. The viewer's full-size JPEG also
+carries a gain map (Ultra HDR, ISO 21496-1): HDR screens show the highlights at
+their real brightness, and everything else shows the SDR picture inside it. The
+original file is preserved on disk so the user can download the true HDR asset.
 """
 
 from __future__ import annotations
 
 import logging
 import zlib
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Literal, NamedTuple
 
@@ -372,19 +375,27 @@ def _shoulder(x: np.ndarray, peak: float) -> np.ndarray:
     return np.fmin(x, _SHOULDER_START) + span * bent
 
 
-def _natural(rgb: np.ndarray, exposure: float = 1.0) -> np.ndarray:
-    """Tone-map scRGB with a white level and a shoulder that fit the picture."""
+class _Levels(NamedTuple):
+    scale: float  # puts the picture's white at 1.0
+    sdr_peak: float  # brightest value, in whites, that the shoulder makes room for
+    hdr_peak: float  # brightest value, in whites, that HDR shows
+
+
+def _natural_levels(rgb: np.ndarray, exposure: float) -> _Levels:
+    """Fit white and peak to the picture."""
     height, width = rgb.shape[:2]
     step = max(1, int((height * width / _STATISTICS_PIXELS) ** 0.5))
     brightest = np.fmax(rgb[::step, ::step], 0.0).max(axis=-1) * SCRGB_WHITE_NITS
-    bright, peak_nits = (float(v) for v in np.percentile(brightest, (99, 99.9)))
+    bright, sdr_peak, hdr_peak = (float(v) for v in np.percentile(brightest, (99, 99.9, 99.95)))
 
     adapted = (max(bright, 1.0) / _REFERENCE_WHITE_NITS) ** _WHITE_ADAPTATION
     white = min(max(_REFERENCE_WHITE_NITS * adapted, _MIN_WHITE_NITS), _MAX_WHITE_NITS)
-    scale = SCRGB_WHITE_NITS / white * exposure
-    peak = min(peak_nits / SCRGB_WHITE_NITS * scale, _MAX_PEAK)
+    per_nit = exposure / white
+    return _Levels(SCRGB_WHITE_NITS * per_nit, min(sdr_peak * per_nit, _MAX_PEAK), hdr_peak * per_nit)
 
-    x = _exposed(rgb, scale)
+
+def _compress(x: np.ndarray, peak: float) -> np.ndarray:
+    """Bring scaled values into 0..1. May overwrite ``x``."""
     if peak <= 1.0:
         return np.minimum(x, 1.0, out=x)
     # Scaling all three channels alike keeps the hue; bending each one on its own
@@ -395,6 +406,20 @@ def _natural(rgb: np.ndarray, exposure: float = 1.0) -> np.ndarray:
     x *= ratio[..., None]
     out += x
     return np.minimum(out, 1.0, out=out)
+
+
+def _strips(rgb: np.ndarray) -> Iterator[slice]:
+    """Rows to work on at a time: whole 4K frames need far more memory, and more time."""
+    return (slice(top, top + 64) for top in range(0, len(rgb), 64))
+
+
+def _natural(rgb: np.ndarray, exposure: float = 1.0) -> np.ndarray:
+    """Tone-map scRGB with a white level and a shoulder that fit the picture."""
+    levels = _natural_levels(rgb, exposure)
+    out = np.empty(rgb.shape, np.float32)
+    for rows in _strips(rgb):
+        out[rows] = _compress(_exposed(rgb[rows], levels.scale), levels.sdr_peak)
+    return out
 
 
 def _reinhard(rgb: np.ndarray, exposure: float = 1.0) -> np.ndarray:
@@ -473,18 +498,76 @@ def to_8bit_srgb(rgb_linear: np.ndarray) -> np.ndarray:
     return _SRGB_LUT[index.astype(np.uint16)]
 
 
+# ── HDR JPEG ─────────────────────────────────────────────────────────────────
+
+_BT709_TO_P3 = np.linalg.inv(_TO_BT709["p3"]).astype(np.float32)
+_MIN_HDR_PEAK = 1.1  # below this many whites HDR would look the same as SDR
+_MAX_HDR_PEAK = 8.0
+# How far HDR may fall below the SDR picture. The two agree except in highlights, but
+# the shoulder can lift a single channel a little. Tight bounds keep the 8-bit map
+# from banding: left to itself, the encoder stretches it to fit stray pixels.
+_MIN_GAIN = 0.7
+_HDR_JPEG_QUALITY = 92
+_GAIN_MAP_QUALITY = 90
+_GAIN_MAP_SCALE = 2  # half size: a third of the bytes, and no visible difference
+
+
+def encode_hdr_jpeg(rgb: np.ndarray, sdr: np.ndarray, exposure: float = 1.0) -> bytes | None:
+    """Encode scRGB as a JPEG that is HDR on HDR screens and shows ``sdr`` elsewhere.
+
+    ``sdr`` is the 8-bit sRGB picture the Natural look gives. Both share its white
+    level, so shadows and midtones match and only highlights get brighter. The HDR
+    version uses Display P3, which holds most of what games put outside sRGB; the
+    encoder labels the SDR one sRGB whatever ``gamut`` says, so it has to be sRGB.
+    Returns None for a picture with nothing brighter than white.
+    """
+    levels = _natural_levels(rgb, exposure)
+    if levels.hdr_peak < _MIN_HDR_PEAK:
+        return None
+    peak = min(levels.hdr_peak, _MAX_HDR_PEAK)
+    # The encoder takes RGBA only.
+    hdr = np.ones((*rgb.shape[:2], 4), np.float16)
+    base = np.full((*rgb.shape[:2], 4), 255, np.uint8)
+    base[..., :3] = sdr
+    for rows in _strips(rgb):
+        light = _exposed(rgb[rows] @ _BT709_TO_P3.T, levels.scale)
+        hdr[rows, :, :3] = np.minimum(light, peak, out=light)
+    return bytes(_get_imagecodecs().ultrahdr_encode(
+        hdr,
+        level=_HDR_JPEG_QUALITY,
+        sdr=base,
+        gamut=1,  # Display P3
+        # The screen brightness that shows the full effect, with white at 203 nits.
+        nits=peak * _REFERENCE_WHITE_NITS,
+        boostmin=_MIN_GAIN,
+        boostmax=peak,
+        scale=_GAIN_MAP_SCALE,
+        gainmap_level=_GAIN_MAP_QUALITY,
+    ))
+
+
 # ── Public API ───────────────────────────────────────────────────────────────
 
 
-def render_sdr_pil(
+class Rendition(NamedTuple):
+    """What a browser gets for a file it can't show faithfully."""
+
+    sdr: Image.Image
+    hdr_jpeg: bytes | None = None
+
+
+def render(
     file_path: Path,
     algorithm: ToneMapAlgorithm = DEFAULT_TONE_MAP,
     exposure: float = 1.0,
-) -> Image.Image | None:
-    """Decode a JXR or PNG and return what an SDR screen should show, as Pillow RGB.
+    *,
+    hdr_jpeg: bool = False,
+) -> Rendition | None:
+    """Decode a JXR or PNG once and return its SDR picture and, if asked, an HDR JPEG.
 
-    Only HDR pictures are tone-mapped. A 16-bit SDR PNG keeps its colours. Returns
-    None if the file is neither format. Raises on decode/tone-map failure.
+    Only HDR pictures are tone-mapped. A 16-bit SDR PNG keeps its colours. The HDR
+    JPEG goes with the Natural look: the other looks flatten highlights on purpose.
+    Returns None if the file is neither format. Raises on decode/tone-map failure.
     """
     if is_jxr(file_path):
         rgb, is_hdr = decode_jxr(file_path), True
@@ -493,9 +576,26 @@ def render_sdr_pil(
         if encoding is None:
             return None
         rgb, is_hdr = _png_to_scrgb(decode_hdr_png(file_path), encoding), encoding.is_hdr
-    if is_hdr:
-        rgb = tone_map(rgb, algorithm=algorithm, exposure=exposure)
-    return Image.fromarray(to_8bit_srgb(rgb))
+    if not is_hdr:
+        return Rendition(Image.fromarray(to_8bit_srgb(rgb)))
+    sdr = to_8bit_srgb(tone_map(rgb, algorithm=algorithm, exposure=exposure))
+    encoded = None
+    if hdr_jpeg and algorithm == "natural":
+        try:
+            encoded = encode_hdr_jpeg(rgb, sdr, exposure)
+        except Exception as error:  # noqa: BLE001 - the SDR picture is still good
+            logger.warning("HDR JPEG failed for %s: %s", file_path, error)
+    return Rendition(Image.fromarray(sdr), encoded)
+
+
+def render_sdr_pil(
+    file_path: Path,
+    algorithm: ToneMapAlgorithm = DEFAULT_TONE_MAP,
+    exposure: float = 1.0,
+) -> Image.Image | None:
+    """Return only what an SDR screen should show, as Pillow RGB. See ``render``."""
+    rendition = render(file_path, algorithm, exposure)
+    return rendition.sdr if rendition else None
 
 
 _JXR_TAG_WIDTH = 0xBC80

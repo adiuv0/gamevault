@@ -308,6 +308,37 @@ async def test_redo_converts_only_hdr_files_and_gives_them_new_addresses(library
     assert await _updated(db, sdr) == "2020-01-01 00:00:00"
 
 
+async def test_redo_gives_older_captures_the_hdr_picture(library):
+    from backend.routers.screenshots import get_full
+    from backend.services.image_processor import analyze_image
+    from backend.services.screenshot_service import create_screenshot
+
+    db, settings = library
+    cursor = await db.execute("INSERT INTO games (name, folder_name) VALUES ('Lumen', 'Lumen')")
+    await db.commit()
+    source = settings.library_dir / "Lumen/screenshots/lamp.jxr"
+    source.parent.mkdir(parents=True)
+    light = np.linspace(0, 12, 640 * 360, dtype=np.float16).reshape(360, 640, 1).repeat(4, axis=2)
+    source.write_bytes(imagecodecs.jpegxr_encode(light))
+    info = analyze_image(source, "Lumen", "lamp")
+    shot = await create_screenshot(
+        game_id=cursor.lastrowid, filename="lamp.jxr", file_path="Lumen/screenshots/lamp.jxr",
+        width=640, height=360, format="jxr", is_hdr=info["is_hdr"],
+        thumbnail_path_sm=info["thumbnail_path_sm"], thumbnail_path_md=info["thumbnail_path_md"],
+        preview_path=info["preview_path"],
+    )
+    await _age(db)
+    full = Path((await get_full(shot["id"])).path)
+    Image.new("RGB", (640, 360)).save(full)  # what 1.8.0 and older left here has no HDR
+    assert b"21496" not in full.read_bytes()
+
+    await hdr_redo_service.start()
+    assert (await _finish())["errors"] == 0
+    assert Path((await get_full(shot["id"])).path) == full
+    assert b"21496" in full.read_bytes()
+    assert await _updated(db, shot) > "2020-01-02"
+
+
 async def test_redo_corrects_16_bit_files_that_are_not_hdr(library):
     db, settings = library
     shot = await _add(db, settings, "deep.png", hdr=False)

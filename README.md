@@ -10,7 +10,7 @@ The current release is **1.3.0** ([changelog](CHANGELOG.md)). Updating? Read [Up
 ## Features
 
 - **Steam Import** — bulk-import screenshots from your Steam Community profile with live progress tracking, dated by when each screenshot was taken rather than when Steam uploaded it
-- **Special K & HDR** — imports Special K captures, and shows JPEG XR and 16-bit PNG HDR screenshots through tone-mapped thumbnails, previews and full-size renders
+- **Special K & HDR** — imports Special K captures, and shows JPEG XR and 16-bit PNG HDR screenshots through tone-mapped thumbnails and previews, with JXR captures in real HDR on HDR screens
 - **One capture, several files** — Steam's JPG and Special K's JXR/PNG of the same moment are kept together as one capture, with a review queue for possible duplicates
 - **Manual Upload** — drag-and-drop upload with automatic thumbnail generation and EXIF metadata extraction
 - **GameVault Sync** — a Windows tray app that backs up new Steam and Special K screenshots from your gaming PC on its own; sign in once with your password ([desktop/README.md](desktop/README.md))
@@ -108,7 +108,7 @@ These enable richer game metadata and cover art. Add them anytime from the Setti
 |----------|---------|-------------|
 | `GAMEVAULT_DISABLE_AUTH` | `false` | Disable password auth (LAN-only setups) |
 | `GAMEVAULT_IMPORT_RATE_LIMIT_MS` | `1000` | Delay between Steam requests during import |
-| `GAMEVAULT_IMPORT_CONCURRENCY` | `2` | Images decoded at once per imported game (1-16); each large JXR needs about 200 MB while decoding |
+| `GAMEVAULT_IMPORT_CONCURRENCY` | `2` | Images decoded at once per imported game (1-16); each large JXR needs about 450 MB while decoding |
 | `GAMEVAULT_MAX_UPLOAD_SIZE_MB` | `512` | Per-file upload limit in MiB, including HDR originals |
 | `GAMEVAULT_MAX_UPLOAD_BATCH_SIZE_MB` | `8192` | Whole multipart request limit in MiB |
 | `GAMEVAULT_MAX_UPLOAD_FILES` | `200` | Maximum files in one upload batch |

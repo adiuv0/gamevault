@@ -18,8 +18,8 @@ beautifulsoup4==4.14.3
 lxml==6.1.2
 Pillow==13.0.0
 dhash==1.4
-imagecodecs==2024.6.1
-numpy==1.26.4
+imagecodecs==2026.11.11
+numpy==2.6.0
 PyJWT==2.15.1
 cryptography==50.0.0
 bcrypt==5.0.0

@@ -10,9 +10,12 @@ import logging
 import os
 import re
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
+from typing import BinaryIO
 
 import dhash
 from PIL import ExifTags, Image
@@ -325,37 +328,37 @@ def invalidate_tone_map_cache() -> None:
 # ── Thumbnail generation ─────────────────────────────────────────────────────
 
 
-def _open_for_thumbnail(source_path: Path, min_width: int | None = None) -> Image.Image | None:
-    """Open an image as an SDR Pillow RGB image, tone-mapping HDR sources.
+def _open_picture(
+    source_path: Path, min_width: int | None = None, *, hdr_jpeg: bool = False
+) -> hdr_processor.Rendition | None:
+    """Open an image as SDR Pillow RGB, tone-mapping HDR sources.
 
-    With ``min_width``, JPEG sources are decoded by libjpeg at the smallest DCT
-    scale that is still at least that wide: a 4K Steam JPEG needed for a 1920px
+    With ``hdr_jpeg``, HDR sources also give the full-size HDR JPEG, from the same
+    decode. With ``min_width``, JPEG sources are decoded by libjpeg at the smallest
+    DCT scale that is still at least that wide: a 4K Steam JPEG needed for a 1920px
     preview decodes at half size, roughly a quarter of the work.
     """
     if hdr_processor.needs_hdr_decoder(source_path):
         algo, exposure = _get_tone_map_settings()
         try:
-            return hdr_processor.render_sdr_pil(source_path, algorithm=algo, exposure=exposure)
+            return hdr_processor.render(source_path, algo, exposure, hdr_jpeg=hdr_jpeg)
         except Exception as e:
             logger.warning("HDR decode failed for %s: %s", source_path, e)
             # Fall through to Pillow — it'll fail on JXR but may handle 16-bit PNG
-            try:
-                with Image.open(source_path) as img:
-                    return img.convert("RGB")
-            except Exception:
-                return None
 
     try:
         with Image.open(source_path) as img:
             if min_width and img.format == "JPEG" and img.width > min_width:
                 img.draft("RGB", (min_width, -(-img.height * min_width // img.width)))
-            if img.mode in ("RGBA", "P", "LA"):
-                return img.convert("RGB")
-            if img.mode != "RGB":
-                return img.convert("RGB")
-            return img.copy()
+            return hdr_processor.Rendition(img.copy() if img.mode == "RGB" else img.convert("RGB"))
     except Exception:
         return None
+
+
+def _open_for_thumbnail(source_path: Path, min_width: int | None = None) -> Image.Image | None:
+    """Open only the SDR picture. See ``_open_picture``."""
+    picture = _open_picture(source_path, min_width)
+    return picture.sdr if picture else None
 
 
 def generate_thumbnail(
@@ -412,19 +415,35 @@ def _save_thumbnail(
             resized = image.resize(new_size, Image.LANCZOS)
             image.close()
             image = resized
-        dest_path.parent.mkdir(parents=True, exist_ok=True)
-        fd, temp_name = tempfile.mkstemp(dir=dest_path.parent, suffix=".tmp")
-        os.close(fd)
-        try:
-            image.save(
-                temp_name, "JPEG", quality=quality, optimize=True, subsampling=subsampling
-            )
-            os.replace(temp_name, dest_path)
-        finally:
-            Path(temp_name).unlink(missing_ok=True)
+        with _replacing(dest_path) as stream:
+            image.save(stream, "JPEG", quality=quality, optimize=True, subsampling=subsampling)
         return True
     finally:
         image.close()
+
+
+@contextmanager
+def _replacing(dest_path: Path) -> Iterator[BinaryIO]:
+    """Write a file next to its destination, then move it there in one step."""
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp_name = tempfile.mkstemp(dir=dest_path.parent, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            yield stream
+        os.replace(temp_name, dest_path)
+    finally:
+        Path(temp_name).unlink(missing_ok=True)
+
+
+def _save_full_render(picture: hdr_processor.Rendition, dest_path: Path) -> bool:
+    """Save the full-size JPEG the viewer shows, with HDR in it when there is any."""
+    if picture.hdr_jpeg:
+        with _replacing(dest_path) as stream:
+            stream.write(picture.hdr_jpeg)
+        return True
+    return _save_thumbnail(
+        picture.sdr, dest_path, picture.sdr.width, FULL_RENDER_QUALITY, subsampling=0
+    )
 
 
 def generate_thumbnails(
@@ -463,9 +482,11 @@ def generate_thumbnails_with_hash(
     preview_width = settings.preview_max_width
     preview_path = get_thumbnails_dir(game_folder, str(preview_width)) / thumb_filename
 
-    image = _open_for_thumbnail(source_path, max(preview_width, 800))
-    if image is None:
+    full_render = needs_browser_render(source_path)
+    picture = _open_picture(source_path, max(preview_width, 800), hdr_jpeg=full_render)
+    if picture is None:
         return None, None, None, None
+    image = picture.sdr
     try:
         row_hash, col_hash = dhash.dhash_row_col(image)
         perceptual_hash = dhash.format_hex(row_hash, col_hash)
@@ -473,14 +494,12 @@ def generate_thumbnails_with_hash(
         sm_ok = _save_thumbnail(image, sm_path, 300, quality)
         md_ok = _save_thumbnail(image, md_path, 800, quality)
         preview_ok = _save_thumbnail(image, preview_path, preview_width, quality)
-        if needs_browser_render(source_path):
+        if full_render:
             # The source is already decoded, so the full-size render the viewer
             # shows for JXR/TIFF costs only a JPEG encode here.
-            full_path = get_thumbnails_dir(game_folder, FULL_RENDER_DIR) / thumb_filename
-            if not _save_thumbnail(
-                image, full_path, image.width, FULL_RENDER_QUALITY, subsampling=0
-            ):
-                logger.warning("Full-size render failed for %s", source_path)
+            _save_full_render(
+                picture, get_thumbnails_dir(game_folder, FULL_RENDER_DIR) / thumb_filename
+            )
     except Exception as e:
         logger.warning("Thumbnail generation failed for %s: %s", source_path, e)
         sm_ok = md_ok = preview_ok = False
@@ -517,24 +536,23 @@ FULL_RENDER_QUALITY = 92
 
 @measure_sync("image", "full_render", threshold_ms=2000)
 def generate_full_render(source_path: Path, dest_path: Path) -> bool:
-    """Write a full-resolution SDR JPEG for a source browsers can't display.
+    """Write a full-resolution JPEG for a source browsers can't display.
 
     JPEG XR and TIFF originals can't be shown by browsers, and the bounded
     preview is capped at ``preview_max_width``. This keeps every pixel of the
-    original, tone-mapped the same way as the previews.
+    original, tone-mapped the same way as the previews, with HDR on top for HDR
+    screens.
     """
-    image = _open_for_thumbnail(source_path)
-    if image is None:
+    picture = _open_picture(source_path, hdr_jpeg=True)
+    if picture is None:
         return False
     try:
-        return _save_thumbnail(
-            image, dest_path, image.width, FULL_RENDER_QUALITY, subsampling=0
-        )
+        return _save_full_render(picture, dest_path)
     except Exception as e:
         logger.warning("Full-size render failed for %s: %s", source_path, e)
         return False
     finally:
-        image.close()
+        picture.sdr.close()
 
 
 def compute_perceptual_hash(file_path: Path) -> str | None:
