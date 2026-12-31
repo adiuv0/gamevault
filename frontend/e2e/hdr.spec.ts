@@ -52,7 +52,7 @@ test('a new HDR look is saved first, then applied to the library', async ({ page
   await expect(page.getByText('Save the new settings first.')).toBeVisible();
   const section = page.locator('section', { hasText: 'Special K & HDR' });
   await section.getByRole('button', { name: 'Save' }).click();
-  await expect(section.getByText('Saved')).toBeVisible();
+  await expect(section.getByText('Saved', { exact: true })).toBeVisible();
   // Saving keeps the page where it was.
   await expect(convert).toBeInViewport();
 

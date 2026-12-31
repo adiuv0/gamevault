@@ -109,7 +109,7 @@ Revokes one device. Its next request gets 401 and the app asks to sign in again.
 
 ### `GET /api/health` — *public*
 
-Returns `{ "status": "ok", "version": "1.8.0" }`, plus `instance`, a random id
+Returns `{ "status": "ok", "version": "1.9.0" }`, plus `instance`, a random id
 created once per database. GameVault Sync uses it to tell servers apart: the
 same server under another address keeps the app's memory of what it uploaded,
 and a different server at the same address starts fresh. Used by Docker
@@ -280,7 +280,8 @@ cache entry is missing, it falls back to the 800px thumbnail and then the origin
 Serves the full-resolution image in a format browsers can display; the viewer uses it
 for JPEG XR and TIFF captures. Browser-native originals are served exactly like
 `/image`. JPEG XR and TIFF originals are tone-mapped (with the HDR settings) to a
-full-size JPEG cached under `thumbnail_dir/<game>/full/`, made at import (and by
+full-size JPEG (Ultra HDR for JPEG XR with the `natural` look: HDR on HDR screens, SDR
+everywhere else) cached under `thumbnail_dir/<game>/full/`, made at import (and by
 the preview-cache repair job for older captures) or on first request if missing. If the original can't be decoded, the preview is served.
 
 ### `POST /api/screenshots/{id}/favorite`

@@ -27,6 +27,7 @@ rollback procedures. Migrations run automatically when GameVault starts.
 | `1.5.1` | `1.6.0` | None | No schema change |
 | `1.6.0` | `1.7.0` | Applies `m024` | Automated fixture upgrades the shipped `1.6.0` schema; tests cover deleting, restoring, adding a deleted game again and emptying the trash |
 | `1.7.0` | `1.8.0` | Applies `m025` | Automated fixture upgrades the shipped `1.7.0` schema; tests cover which saved tone-map settings `m025` drops and the conversion of existing captures |
+| `1.8.0` | `1.9.0` | None | No schema change |
 
 The `1.0.0` migrations add gallery indexes, logical capture groups, duplicate review,
 viewer previews, and durable import/upload jobs to Docker `0.3.1`. They do not rewrite

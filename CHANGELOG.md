@@ -7,6 +7,23 @@ and the project loosely follows [Semantic Versioning](https://semver.org/spec/v2
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-29
+
+### Added
+
+- **Real HDR in the viewer.** On an HDR screen, JXR captures show their highlights
+  at full brightness: lamps, fire and the sun glow as they did in the game. Shadows
+  and midtones stay as they are, and other screens show the same SDR picture as
+  before. It needs the Natural look and a browser that supports HDR photos: Chrome,
+  Edge, or Safari 26. Shared links and the public gallery have it too.
+  Captures you already have get it when you press **Convert again** in
+  **Settings > Special K & HDR**. It adds about 0.6 MB per 4K capture.
+
+### Changed
+
+- Converting an HDR capture needs about a third less memory.
+- Updated the image libraries: imagecodecs 2026.11.11 and NumPy 2.6.0.
+
 ## [1.8.0] - 2026-12-29
 
 ### Added

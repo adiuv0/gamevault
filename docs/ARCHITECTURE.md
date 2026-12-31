@@ -214,10 +214,11 @@ Source (upload / Steam / Special K)
 [generate_thumbnails_with_hash]
         │
         ├─ if HDR source or 16-bit PNG:
-        │     hdr_processor.render_sdr_pil()
+        │     hdr_processor.render()
         │       → decode_jxr / decode_hdr_png
         │       → tone_map, HDR only (algorithm + exposure from app_settings)
         │       → to_8bit_srgb
+        │       → encode_hdr_jpeg, JXR with the natural look only (the full-size render)
         │     → resize → JPEG → save to cache widths 300, 800, and 1920
         │
         └─ else: Pillow open → convert RGB → resize → JPEG → save
@@ -242,8 +243,11 @@ execution.
   algorithm and exposure are read from the in-memory settings cache, which is
   invalidated when preferences change.
 - **Encode** — sRGB OETF then `astype(uint8)`.
-- **Original preservation** — the JXR/PNG file is copied untouched to the
-  library; only the thumbnails are SDR.
+- **HDR in the viewer** — `encode_hdr_jpeg` writes the full-size render of a JXR as an
+  Ultra HDR JPEG: the natural SDR picture plus a gain map. Any failure there leaves
+  the SDR render.
+- **Memory** — tone mapping works on 64 rows at a time. A 4K JXR peaks at about 450 MB.
+- **Original preservation** — the JXR/PNG file is copied untouched to the library.
 
 #### Why imagecodecs is lazy-imported
 
@@ -549,7 +553,7 @@ Test files, roughly by area:
   timeline), [`test_phase6_share_settings.py`](../tests/test_phase6_share_settings.py)
 - **Steam** — [`test_steam_parsers.py`](../tests/test_steam_parsers.py)
   (HTML fixtures), [`test_steam_capture_times.py`](../tests/test_steam_capture_times.py)
-- **HDR and images** — `test_hdr_conversion.py`, `test_specialk_hdr.py`, `test_full_render.py`,
+- **HDR and images** — `test_hdr_conversion.py`, `test_hdr_jpeg.py`, `test_specialk_hdr.py`, `test_full_render.py`,
   `test_preview_cache.py`, `test_tone_map_cache.py`
 - **Captures and duplicates** — `test_capture_primary.py`,
   `test_duplicate_review.py`, `test_game_merge.py`

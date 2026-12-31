@@ -117,15 +117,15 @@ def test_thumbnail_pair_decodes_source_once(monkeypatch, tmp_path):
     Image.new("RGB", (1200, 675), "navy").save(source)
     monkeypatch.setattr(settings, "thumbnail_dir", tmp_path / "cache")
 
-    original_open = image_processor._open_for_thumbnail
+    original_open = image_processor._open_picture
     calls = 0
 
-    def counted_open(path, min_width=None):
+    def counted_open(path, min_width=None, **options):
         nonlocal calls
         calls += 1
-        return original_open(path, min_width)
+        return original_open(path, min_width, **options)
 
-    monkeypatch.setattr(image_processor, "_open_for_thumbnail", counted_open)
+    monkeypatch.setattr(image_processor, "_open_picture", counted_open)
     sm, md = image_processor.generate_thumbnails(source, "Test", "shot")
 
     assert calls == 1

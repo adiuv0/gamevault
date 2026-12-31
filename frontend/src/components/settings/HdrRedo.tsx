@@ -60,7 +60,7 @@ export function HdrRedo({ unsaved }: { unsaved: boolean }) {
         </div>
       ) : (
         <p className="text-xs text-text-muted mt-1">
-          {`A new look applies to captures you add from now on. Convert the ${files(status.files)} you already have to match. `}
+          {`Captures you add from now on get the saved look, and real HDR in the viewer. Convert the ${files(status.files)} you already have to match. `}
           This can take hours in a large library. The original files don&apos;t change.
         </p>
       )}

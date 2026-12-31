@@ -181,7 +181,7 @@ Steam JPG and Special K JXR/PNG copies of one shot are grouped as one capture; f
     Name="Import Concurrency"
     Target="GAMEVAULT_IMPORT_CONCURRENCY"
     Default="2"
-    Description="Images decoded at once per game during Steam and Special K imports (1-16). Each large JXR needs about 200 MB of RAM while decoding."
+    Description="Images decoded at once per game during Steam and Special K imports (1-16). Each large JXR needs about 450 MB of RAM while decoding."
     Type="Variable"
     Display="advanced"
     Required="false"

@@ -694,8 +694,8 @@ function SpecialKSection({
       </div>
       <p className="text-sm text-text-secondary mb-4">
         Configure the path Special K writes screenshots to, and how HDR captures
-        (.jxr / HDR .png) are converted to SDR for the gallery view. The original
-        file is always preserved on disk for download.
+        (.jxr / HDR .png) are converted for the gallery. The original file is
+        always preserved on disk for download.
       </p>
 
       <div className="space-y-4">
@@ -731,6 +731,10 @@ function SpecialKSection({
             <option value="reinhard">Reinhard (flat and bright)</option>
             <option value="clip">Hard clip (loses highlights)</option>
           </select>
+          <p className="text-xs text-text-muted mt-1">
+            With Natural, the viewer shows JXR captures in real HDR on an HDR screen.
+            The other looks are SDR on every screen.
+          </p>
         </div>
 
         <div>
